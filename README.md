@@ -35,14 +35,38 @@ checks, and cross-dataset comparisons.
 
 ## Installation
 
-Build and install from a source checkout:
+CellOnTools requires **R >= 4.4.0**.
+
+Install directly from GitHub in R:
+
+```r
+if (!requireNamespace("remotes", quietly = TRUE)) {
+  install.packages("remotes")
+}
+
+remotes::install_github(
+  "WANGDI0212/CellOnTools",
+  dependencies = NA,
+  upgrade = "never",
+  build_vignettes = FALSE
+)
+
+library(CellOnTools)
+packageVersion("CellOnTools")
+```
+
+These commands install the required dependencies. Optional workflow dependencies
+must be installed separately as needed; see the table and commands below.
+
+Alternatively, build and install from a local source checkout. Run these shell
+commands from the parent directory containing the `CellOnTools` folder:
 
 ```sh
 R CMD build CellOnTools
 R CMD INSTALL CellOnTools_0.1.1.tar.gz
 ```
 
-Alternatively, install an existing source tarball from R:
+Or install an existing source tarball from R, using the path to your local file:
 
 ```r
 install.packages("CellOnTools_0.1.1.tar.gz", repos = NULL, type = "source")
@@ -67,7 +91,10 @@ To install the full workflow stack:
 install.packages(c("ontologyIndex", "ontologySimilarity", "pheatmap",
                    "ggraph", "ggplot2", "igraph"))
 
-# install.packages("BiocManager")
+if (!requireNamespace("BiocManager", quietly = TRUE)) {
+  install.packages("BiocManager")
+}
+
 BiocManager::install(c("AnnotationHub", "S4Vectors", "clusterProfiler",
                        "enrichplot", "rols"))
 ```
