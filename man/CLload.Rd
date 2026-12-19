@@ -9,12 +9,12 @@ CLload(
   local_obo = NULL,
   prefer_local = FALSE,
   verbose = TRUE,
-  release = "2026-06-08"
+  release = "latest"
 )
 }
 \arguments{
 \item{yearAdded}{Year used to select a Cell Ontology entry from
-AnnotationHub. Omit this argument to use the package's fixed release.
+AnnotationHub. Omit this argument to use the official release route.
 Supply a four-digit year (for example, \code{"2023"}) for a specific
 AnnotationHub entry, or explicitly pass \code{NULL} to select the most
 recent Cell Ontology entry available in AnnotationHub.}
@@ -30,8 +30,8 @@ primary source when \code{prefer_local = TRUE}.}
 \item{verbose}{Logical; if \code{TRUE} (default), print loading messages.}
 
 \item{release}{Versioned Cell Ontology release date used when
-\code{yearAdded} is omitted (default: \code{"2026-06-08"}). The release
-is cached under \code{tools::R_user_dir("CellOnTools", "cache")}; set
+\code{yearAdded} is omitted. Use \code{"latest"} or a YYYY-MM-DD date.
+Each release is cached under \code{tools::R_user_dir("CellOnTools", "cache")}; set
 option \code{CellOnTools.cache_dir} to use a different cache directory.}
 }
 \value{
@@ -39,19 +39,24 @@ An \code{ontology_index} object containing the Cell Ontology, with
 at minimum the fields \code{id}, \code{name}, \code{parents},
 \code{children}, and \code{ancestors}. Attributes
 \code{ontology_release} and \code{ontology_source} record the actual
-loaded release and source.
+loaded release and source. OBO loads also store \code{ontology_md5}
+and \code{ontology_sha256}. With \code{prefer_local = TRUE}, the local
+header defines the release unless an explicit date is supplied.
 }
 \description{
 Loads the Cell Ontology as an \code{ontology_index} object. By default,
-\code{CLload()} downloads (once) and caches the fixed \code{2026-06-08}
-release. Explicit \code{yearAdded} calls retain the legacy AnnotationHub
+\code{CLload()} resolves the latest stable Cell Ontology release and
+reuses an independently validated cache file for each release date.
+If discovery fails, the newest valid cached date is used with a warning.
+Explicit \code{yearAdded} calls retain the legacy AnnotationHub
 route, and local OBO files can be used as either a fallback or the primary
 source.
 }
 \examples{
 \dontrun{
-# Default: fixed and checksum-verified 2026-06-08 release
+# Default: latest stable release
 clData <- CLload()
+historical <- CLload(release = "2026-06-08")
 
 # Legacy AnnotationHub routes remain available when requested explicitly
 clData_2023 <- CLload(yearAdded = "2023")

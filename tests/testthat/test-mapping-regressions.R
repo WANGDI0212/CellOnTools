@@ -1,3 +1,11 @@
+.mock_map_ontology <- function() {
+  x <- test_cl_data()
+  x$id <- sprintf("CL:%07d", 1:12)
+  x$name <- stats::setNames(paste("candidate", 1:12), x$id)
+  attr(x, "ontology_release") <- "2026-06-08"
+  x
+}
+
 .mock_map_candidates <- function(query_display, status = "matched", n = 12L) {
   query_actual <- CellOnTools:::.map_normalize_query(query_display)
   candidates <- if (identical(status, "matched")) {
@@ -66,11 +74,11 @@ test_that("mapping count arguments require finite whole numbers", {
 })
 
 test_that("CLmap searches each shared normalised query once", {
-  skip_if_not_installed("rols")
   search_count <- 0L
 
   testthat::local_mocked_bindings(
-    .assert_ols_cl_release = function() "2026-06-08",
+    CLload = function(...) .mock_map_ontology(),
+    .ols_cl_version = function() "2026-06-08",
     .map_search_candidates = function(query_display, max_results, verbose = FALSE) {
       search_count <<- search_count + 1L
       .mock_map_candidates(query_display, n = 1L)
@@ -90,7 +98,6 @@ test_that("CLmap searches each shared normalised query once", {
 })
 
 test_that("Enter accepts global rank 1 after navigating to page 2", {
-  skip_if_not_installed("rols")
 
   commands <- list(
     list(action = "next_page", choice = NA_integer_),
@@ -99,7 +106,8 @@ test_that("Enter accepts global rank 1 after navigating to page 2", {
   command_index <- 0L
 
   testthat::local_mocked_bindings(
-    .assert_ols_cl_release = function() "2026-06-08",
+    CLload = function(...) .mock_map_ontology(),
+    .ols_cl_version = function() "2026-06-08",
     .map_is_interactive = function() TRUE,
     .map_search_candidates = function(query_display, max_results, verbose = FALSE) {
       .mock_map_candidates(query_display, n = 12L)
@@ -125,10 +133,10 @@ test_that("Enter accepts global rank 1 after navigating to page 2", {
 })
 
 test_that("accept remaining preserves no-match and API-error states", {
-  skip_if_not_installed("rols")
 
   testthat::local_mocked_bindings(
-    .assert_ols_cl_release = function() "2026-06-08",
+    CLload = function(...) .mock_map_ontology(),
+    .ols_cl_version = function() "2026-06-08",
     .map_is_interactive = function() TRUE,
     .map_search_candidates = function(query_display, max_results, verbose = FALSE) {
       status <- switch(
@@ -147,7 +155,7 @@ test_that("accept remaining preserves no-match and API-error states", {
 
   capture.output(
     result <- suppressMessages(CLmapInteractive(
-      c("matched", "absent", "broken"),
+      c("matched", "absent", "broken"), source = "ols",
       n_candidates = 2L,
       items_per_page = 2L
     ))

@@ -13,8 +13,8 @@ bundled healthy human and mouse CellMarkerAccordion annotations.
 \details{
 Main functionality includes:
 \itemize{
-\item Loading the fixed 2026-06-08 Cell Ontology release, or an explicitly
-selected AnnotationHub/local OBO source.
+\item Loading the latest stable Cell Ontology release, a dated release, or a
+selected AnnotationHub/local OBO source. Use \code{CLversion()} for provenance.
 \item Converting between CL identifiers and labels.
 \item Searching and mapping free-text cell type names to CL terms.
 \item Extracting and plotting ontology hierarchy subgraphs.
@@ -22,6 +22,14 @@ selected AnnotationHub/local OBO source.
 \item Rolling fine-grained CL terms up to coarser shared ancestors.
 \item Performing marker-gene enrichment against bundled marker annotations.
 }
+}
+\seealso{
+Useful links:
+\itemize{
+  \item \url{https://github.com/WANGDI0212/CellOnTools}
+  \item Report bugs at \url{https://github.com/WANGDI0212/CellOnTools/issues}
+}
+
 }
 \author{
 \strong{Maintainer}: Di Wang \email{wangdi0001@foxmail.com}

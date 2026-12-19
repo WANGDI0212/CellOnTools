@@ -14,7 +14,9 @@ CLenricher(
   minGSSize = 1L,
   maxGSSize = 10000L,
   qvalueCutoff = 0.2,
-  readable = FALSE
+  readable = FALSE,
+  clData = NULL,
+  unresolved = c("error", "drop")
 )
 }
 \arguments{
@@ -43,6 +45,15 @@ have to be tested (default: \code{10000}).  Must be \code{>= minGSSize}.}
 
 \item{readable}{Logical; if \code{TRUE} and \code{geneType = "entrezid"},
 convert Entrez IDs to gene symbols in the result (default: \code{FALSE}).}
+
+\item{clData}{Optional ontology returned by \code{CLload()}. Pass the same
+object as for mapping to update labels and follow unique CL replacements.
+Omit for offline access to the original bundled marker snapshot.}
+
+\item{unresolved}{By default stop if any term is missing, obsolete without
+a unique active replacement, or ambiguous. With \code{"drop"}, exclude
+unresolved terms with a warning. At least one active term must remain.
+Dropping terms may change the enrichment universe.}
 }
 \value{
 An \code{enrichResult} object from \pkg{clusterProfiler}, or
@@ -51,6 +62,12 @@ An \code{enrichResult} object from \pkg{clusterProfiler}, or
 \description{
 Tests a gene set for over-representation of Cell Ontology cell-type marker
 genes using \code{clusterProfiler::enricher()}.
+}
+\details{
+Supply the analysis ontology to harmonise marker terms before
+constructing gene sets. Non-null results record \code{marker_release}
+and \code{ontology_release}. With \code{clData}, inspect the
+\code{term_audit} attribute for changes or excluded terms.
 }
 \examples{
 \dontrun{

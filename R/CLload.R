@@ -2,13 +2,15 @@
 #'
 #' @description
 #' Loads the Cell Ontology as an \code{ontology_index} object. By default,
-#' \code{CLload()} downloads (once) and caches the fixed \code{2026-06-08}
-#' release. Explicit \code{yearAdded} calls retain the legacy AnnotationHub
+#' \code{CLload()} resolves the latest stable Cell Ontology release and
+#' reuses an independently validated cache file for each release date.
+#' If discovery fails, the newest valid cached date is used with a warning.
+#' Explicit \code{yearAdded} calls retain the legacy AnnotationHub
 #' route, and local OBO files can be used as either a fallback or the primary
 #' source.
 #'
 #' @param yearAdded Year used to select a Cell Ontology entry from
-#'   AnnotationHub. Omit this argument to use the package's fixed release.
+#'   AnnotationHub. Omit this argument to use the official release route.
 #'   Supply a four-digit year (for example, \code{"2023"}) for a specific
 #'   AnnotationHub entry, or explicitly pass \code{NULL} to select the most
 #'   recent Cell Ontology entry available in AnnotationHub.
@@ -20,22 +22,25 @@
 #'   \code{FALSE}).
 #' @param verbose Logical; if \code{TRUE} (default), print loading messages.
 #' @param release Versioned Cell Ontology release date used when
-#'   \code{yearAdded} is omitted (default: \code{"2026-06-08"}). The release
-#'   is cached under \code{tools::R_user_dir("CellOnTools", "cache")}; set
+#'   \code{yearAdded} is omitted. Use \code{"latest"} or a YYYY-MM-DD date.
+#'   Each release is cached under \code{tools::R_user_dir("CellOnTools", "cache")}; set
 #'   option \code{CellOnTools.cache_dir} to use a different cache directory.
 #'
 #' @return An \code{ontology_index} object containing the Cell Ontology, with
 #'   at minimum the fields \code{id}, \code{name}, \code{parents},
 #'   \code{children}, and \code{ancestors}. Attributes
 #'   \code{ontology_release} and \code{ontology_source} record the actual
-#'   loaded release and source.
+#'   loaded release and source. OBO loads also store \code{ontology_md5}
+#'   and \code{ontology_sha256}. With \code{prefer_local = TRUE}, the local
+#'   header defines the release unless an explicit date is supplied.
 #'
 #' @export
 #'
 #' @examples
 #' \dontrun{
-#' # Default: fixed and checksum-verified 2026-06-08 release
+#' # Default: latest stable release
 #' clData <- CLload()
+#' historical <- CLload(release = "2026-06-08")
 #'
 #' # Legacy AnnotationHub routes remain available when requested explicitly
 #' clData_2023 <- CLload(yearAdded = "2023")
@@ -52,7 +57,7 @@ CLload <- function(yearAdded    = NULL,
                    local_obo    = NULL,
                    prefer_local = FALSE,
                    verbose      = TRUE,
-                   release      = "2026-06-08") {
+                   release      = "latest") {
 
   year_was_missing <- missing(yearAdded)
   release_was_missing <- missing(release)
@@ -72,10 +77,7 @@ CLload <- function(yearAdded    = NULL,
     }
   }
 
-  if (!is.character(release) || length(release) != 1L || is.na(release) ||
-      !grepl("^\\d{4}-\\d{2}-\\d{2}$", release)) {
-    stop("`release` must be a date string in YYYY-MM-DD format.", call. = FALSE)
-  }
+  .validate_cl_release(release)
 
   if (!prefer_local && !year_was_missing && !release_was_missing) {
     stop(
@@ -107,14 +109,17 @@ CLload <- function(yearAdded    = NULL,
 
   # ---- Explicit local source ----
   if (prefer_local) {
+    requested <- if (release != "latest") release else NULL
     return(.load_cl_obo_file(
       local_obo,
+      expected_release = requested,
+      expected_md5 = .cl_release_md5(requested),
       verbose = verbose,
       source = normalizePath(local_obo, winslash = "/", mustWork = TRUE)
     ))
   }
 
-  # Omitting yearAdded selects the fixed, versioned OBO route. Explicitly
+  # Omitting yearAdded selects the versioned OBO route. Explicitly
   # supplying yearAdded (including NULL) selects the legacy AnnotationHub route.
   source_mode <- if (year_was_missing) "release" else "annotationhub"
   primary_error <- NULL
@@ -122,6 +127,7 @@ CLload <- function(yearAdded    = NULL,
   onto_obj <- tryCatch(
     {
       if (identical(source_mode, "release")) {
+        release <- .resolve_cl_release(release, allow_cache = TRUE)
         .load_cl_release(release = release, verbose = verbose)
       } else {
         .load_cl_annotationhub(yearAdded = yearAdded, verbose = verbose)
@@ -146,10 +152,15 @@ CLload <- function(yearAdded    = NULL,
   # ---- Optional local fallback ----
   if (is.null(onto_obj) && !is.null(local_obo)) {
     if (verbose) message("Trying the supplied local OBO fallback...")
+    requested <- if (source_mode == "release" && release != "latest") release else NULL
+    if (source_mode == "release" && is.null(requested)) {
+      warning("Latest release unknown. Using supplied local file.", call. = FALSE)
+    }
     onto_obj <- .load_cl_obo_file(
       local_obo,
       verbose = verbose,
-      expected_release = if (identical(source_mode, "release")) release else NULL,
+      expected_release = requested,
+      expected_md5 = .cl_release_md5(requested),
       source = normalizePath(local_obo, winslash = "/", mustWork = TRUE)
     )
   }
@@ -168,7 +179,7 @@ CLload <- function(yearAdded    = NULL,
   onto_obj
 }
 
-.load_cl_release <- function(release = .CL_RELEASE, verbose = TRUE) {
+.load_cl_release <- function(release, verbose = TRUE) {
   release <- .normalise_cl_release(release)
   if (is.na(release)) {
     stop("`release` must contain a date in YYYY-MM-DD format.", call. = FALSE)
@@ -177,7 +188,8 @@ CLload <- function(yearAdded    = NULL,
   cache_file <- .cl_cache_file(release)
   cache_dir <- dirname(cache_file)
   if (!dir.exists(cache_dir) &&
-      !dir.create(cache_dir, recursive = TRUE, showWarnings = FALSE)) {
+      !dir.create(cache_dir, recursive = TRUE, showWarnings = FALSE) &&
+      !dir.exists(cache_dir)) {
     stop("Could not create CellOnTools cache directory: ", cache_dir,
          call. = FALSE)
   }
@@ -216,7 +228,7 @@ CLload <- function(yearAdded    = NULL,
             if (file.exists(cache_file)) {
               message("Cached Cell Ontology file failed validation: ", cache_error)
             }
-            message("Downloading fixed Cell Ontology release ", release, "...")
+            message("Downloading Cell Ontology release ", release, "...")
           }
           .download_cl_obo_locked(
             dest_file = cache_file,
@@ -266,8 +278,12 @@ CLload <- function(yearAdded    = NULL,
   )
 
   if (verbose) message("Loading Cell Ontology from OBO file...")
+  # Let readLines open the UTF-8 connection inside ontologyIndex so it
+  # preserves Unicode even when R's native locale is ASCII-only.
+  input <- file(path, encoding = "UTF-8")
+  on.exit(close(input), add = TRUE)
   result <- tryCatch(
-    ontologyIndex::get_ontology(path, extract_tags = "everything"),
+    ontologyIndex::get_ontology(input, extract_tags = "everything"),
     error = function(e) {
       stop(
         "Failed to parse Cell Ontology OBO file: ", path,
@@ -282,6 +298,8 @@ CLload <- function(yearAdded    = NULL,
   }
   .validate_cldata(result)
   result <- .annotate_cl_release(result, source = source)
+  attr(result, "ontology_md5") <- unname(tools::md5sum(path))
+  attr(result, "ontology_sha256") <- digest::digest(file = path, algo = "sha256")
 
   if (verbose) {
     message("Successfully loaded Cell Ontology")

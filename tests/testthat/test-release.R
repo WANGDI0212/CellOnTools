@@ -1,5 +1,5 @@
-test_that("release metadata is fixed and normalised consistently", {
-  expect_equal(CellOnTools:::.CL_RELEASE, "2026-06-08")
+test_that("marker release metadata is fixed and normalised consistently", {
+  expect_equal(CellOnTools:::.CL_MARKER_RELEASE, "2026-06-08")
   expect_equal(
     CellOnTools:::.normalise_cl_release(
       "data-version: releases/2026-06-08"
@@ -11,7 +11,7 @@ test_that("release metadata is fixed and normalised consistently", {
     "2026-06-08"
   )
 
-  urls <- CellOnTools:::.cl_release_urls()
+  urls <- CellOnTools:::.cl_release_urls("2026-06-08")
   expect_true(all(grepl("2026-06-08", urls, fixed = TRUE)))
   expect_false(any(grepl("/latest/|/master/", urls)))
   expect_equal(
@@ -25,56 +25,6 @@ test_that("AnnotationHub year selection requires an exact four-digit year", {
   expect_error(CLload(yearAdded = "["), "four-digit year")
   expect_error(CLload(yearAdded = "202"), "four-digit year")
   expect_error(CLload(yearAdded = "20230"), "four-digit year")
-})
-
-test_that("OLS release guard accepts only the pinned release", {
-  testthat::local_mocked_bindings(
-    .ols_cl_version = function() "2026-06-08",
-    .package = "CellOnTools"
-  )
-  expect_equal(
-    CellOnTools:::.assert_ols_cl_release(),
-    "2026-06-08"
-  )
-})
-
-test_that("OLS release guard rejects release drift", {
-  testthat::local_mocked_bindings(
-    .ols_cl_version = function() "2026-09-01",
-    .package = "CellOnTools"
-  )
-  expect_error(
-    CellOnTools:::.assert_ols_cl_release(),
-    "pinned to 2026-06-08"
-  )
-})
-
-test_that("OLS release guard reports version lookup failures", {
-  testthat::local_mocked_bindings(
-    .ols_cl_version = function() stop("service unavailable"),
-    .package = "CellOnTools"
-  )
-  expect_error(
-    CellOnTools:::.assert_ols_cl_release(),
-    "Could not verify.*service unavailable"
-  )
-})
-
-test_that("mapping functions stop before search when OLS release drifts", {
-  testthat::skip_if_not_installed("rols")
-  testthat::local_mocked_bindings(
-    .ols_cl_version = function() "2026-09-01",
-    .package = "CellOnTools"
-  )
-
-  expect_error(
-    CLmap("T cell", verbose = FALSE),
-    "pinned to 2026-06-08"
-  )
-  expect_error(
-    CLmapInteractive("T cell", auto_accept = TRUE),
-    "pinned to 2026-06-08"
-  )
 })
 
 test_that("release cache is rechecked after acquiring the writer lock", {
@@ -101,7 +51,7 @@ test_that("release cache is rechecked after acquiring the writer lock", {
     .package = "CellOnTools"
   )
 
-  result <- CellOnTools:::.load_cl_release(verbose = FALSE)
+  result <- CellOnTools:::.load_cl_release("2026-06-08", verbose = FALSE)
   expect_identical(result, "loaded")
   expect_identical(download_calls, 0L)
 })

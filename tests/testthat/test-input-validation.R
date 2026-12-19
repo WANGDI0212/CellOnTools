@@ -34,7 +34,7 @@ test_that("CLload validates its arguments before contacting any source", {
   expect_error(CLload(local_obo = tmp), "must be an .obo file")
 })
 
-test_that("CLload uses the pinned release cache when yearAdded is omitted", {
+test_that("CLload uses the resolved release cache when yearAdded is omitted", {
   testthat::skip_if_not_installed("ontologyIndex")
 
   cache_dir <- tempfile("cellontools-cache-")
@@ -57,6 +57,7 @@ test_that("CLload uses the pinned release cache when yearAdded is omitted", {
   fixture_md5 <- unname(tools::md5sum(cache_file))
 
   testthat::local_mocked_bindings(
+    .latest_cl_release = function() "2026-06-08",
     .cl_release_md5 = function(release) fixture_md5,
     .package = "CellOnTools"
   )

@@ -1,8 +1,8 @@
 Package: CellOnTools
 Type: Package
 Title: Toolkit for Cell Ontology Exploration and Application to Single-Cell Analysis
-Version: 0.1.1
-Date: 2026-07-14
+Version: 0.2.0
+Date: 2026-12-19
 Authors@R: person(given = "Di",
                   family = "Wang",
                   role = c("aut", "cre"),
@@ -25,6 +25,9 @@ LazyDataCompression: xz
 Depends:
     R (>= 4.4.0)
 Imports:
+    curl,
+    digest,
+    jsonlite,
     grid,
     methods,
     stats,

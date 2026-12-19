@@ -1,11 +1,14 @@
 #' Map Cell Type Names to Cell Ontology Terms
 #'
 #' @description
-#' Maps free-text cell type names to Cell Ontology terms via the OLS
+#' Maps free-text cell type names to Cell Ontology terms via local search or the OLS
 #' (Ontology Lookup Service) API.  Identical queries (after normalisation) are
 #' searched only once; results are mapped back to all occurrences in the input.
-#' Before searching, the function verifies that OLS is serving the package's
-#' pinned Cell Ontology release (\code{2026-06-08}) and stops on a mismatch.
+#' Candidates are checked against a single target ontology. A difference
+#' between the OLS and target dates triggers a warning. Only active IDs or
+#' unambiguous active replacements are returned, using the target labels.
+#' Inspect \code{attr(result, "candidate_audit")} for original candidates,
+#' replacement options and validation outcomes, including rejected IDs.
 #'
 #' @section Local reranking:
 #' OLS results are locally reranked before returning, using the following
@@ -30,6 +33,15 @@
 #'   \code{1}).  If \code{> 1}, \code{returnType} must be \code{"all"}.
 #' @param verbose Logical; if \code{TRUE} (default), print progress and summary.
 #'
+#' @param clData Target ontology. If omitted, \code{CLload()} resolves the
+#'   latest stable release once for the batch. An explicit object fixes the
+#'   target across calls. Invalid-only batches skip all network requests.
+#' @param source Candidate source. The default \code{"auto"} tries OLS
+#'   and falls back to local search on service failure or no usable hits.
+#'   \code{"ols"} requires a verifiable OLS version and never falls back.
+#'   \code{"local"} requires \code{clData} and searches normalised labels
+#'   from word starts and matches exact OBO synonyms without network access.
+#'
 #' @return Depends on \code{returnType} and \code{max_results}:
 #'   \itemize{
 #'     \item \code{"all"}: data frame with columns \code{query_original},
@@ -41,6 +53,12 @@
 #'   }
 #'   Returns \code{NA} for unmatched, errored, or invalid queries.
 #'   Input order and duplicates are preserved.
+#'
+#'   Data frames also record \code{mapping_source}, \code{ols_release},
+#'   \code{original_id}, \code{original_label} and \code{validation_status}.
+#'   The audit records active, renamed, replaced, unavailable, obsolete or
+#'   review_required terms. Ambiguous replacements and cycles require review.
+#'   Check the biological meaning of a suggestion before accepting it.
 #'
 #' @export
 #'
@@ -85,15 +103,22 @@
 CLmap <- function(query,
                   returnType  = c("all", "id", "label"),
                   max_results = 1L,
-                  verbose     = TRUE) {
+                  verbose     = TRUE,
+                  clData      = NULL,
+                  source      = c("auto", "ols", "local")) {
 
   .empty_row <- function(q_orig, q_display, q_actual, status, error = NA_character_,
-                         rank = 1L) {
+                         rank = 1L, mapping_source = NA_character_) {
     data.frame(query_original = q_orig, query_display = q_display,
                query_actual = q_actual, cl_label = NA_character_,
                cl_id = NA_character_, match_status = status,
                error_message = error, rank = as.integer(rank),
-               ontology_release = .CL_RELEASE,
+               ontology_release = session$release,
+               ols_release = session$ols,
+               mapping_source = mapping_source,
+               original_id = NA_character_,
+               original_label = NA_character_,
+               validation_status = NA_character_,
                stringsAsFactors = FALSE)
   }
 
@@ -140,12 +165,7 @@ CLmap <- function(query,
   query_display_all <- prepared$display
   query_actual_all  <- prepared$normalized
 
-  if (n_valid > 0L && !requireNamespace("rols", quietly = TRUE)) {
-    stop(
-      "Package 'rols' is required. Install with: BiocManager::install('rols')",
-      call. = FALSE
-    )
-  }
+  session <- .map_session(clData, match.arg(source), n_valid, verbose)
 
   # ========================================================================
   # Deduplicate for efficient searching
@@ -161,10 +181,8 @@ CLmap <- function(query,
   if (verbose) {
     message("Deduplicated to ", n_unique, " unique normalised quer",
             ifelse(n_unique == 1L, "y", "ies"), " for searching")
-    message("\nSearching Cell Ontology via OLS...")
+    message("\nSearching Cell Ontology...")
   }
-
-  if (n_unique > 0L) .assert_ols_cl_release()
 
   # ========================================================================
   # Search
@@ -176,7 +194,7 @@ CLmap <- function(query,
     q_actual  <- query_actual_unique[i]
     q_display <- unname(rep_display[i])
     if (verbose) message("  [", i, "/", n_unique, "] Searching: ", q_actual)
-    search_results[[i]] <- .map_search_candidates(
+    search_results[[i]] <- session$search(
       q_display,
       max_results,
       verbose = verbose
@@ -211,12 +229,18 @@ CLmap <- function(query,
                    cl_id = sr$candidates$cl_id[j], match_status = "matched",
                    error_message = NA_character_,
                    rank = as.integer(sr$candidates$rank[j]),
-                   ontology_release = .CL_RELEASE,
+                   ontology_release = session$release,
+                   ols_release = session$ols,
+                   mapping_source = sr$mapping_source,
+                   original_id = sr$candidates$original_id[j],
+                   original_label = sr$candidates$original_label[j],
+                   validation_status = sr$candidates$validation_status[j],
                    stringsAsFactors = FALSE)
       })))
     }
 
-    .empty_row(q_orig, q_display, q_actual, sr$status, sr$error_message)
+    .empty_row(q_orig, q_display, q_actual, sr$status, sr$error_message,
+               mapping_source = sr$mapping_source)
   })
 
   df <- do.call(rbind, results_list)
@@ -243,6 +267,8 @@ CLmap <- function(query,
     message("Matched:                    ", n_matched,
             " (", sprintf("%.1f%%", match_rate), " of valid)")
     message("No match:                   ", n_no_match)
+    message("Rejected by validation:     ", sum(df_r1$match_status %in%
+              c("obsolete", "review_required", "unavailable")))
     message("API error:                  ", n_api_error)
     message("Invalid input:              ", n_invalid)
     if (max_results > 1L) {
@@ -265,15 +291,13 @@ CLmap <- function(query,
     df$rank <- NULL
     if (returnType == "id") {
       out <- stats::setNames(df$cl_id, df$query_original)
-      attr(out, "ontology_release") <- .CL_RELEASE
-      return(out)
+      return(session$finish(out))
     }
     if (returnType == "label") {
       out <- stats::setNames(df$cl_label, df$query_original)
-      attr(out, "ontology_release") <- .CL_RELEASE
-      return(out)
+      return(session$finish(out))
     }
   }
 
-  df
+  session$finish(df)
 }

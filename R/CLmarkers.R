@@ -2,11 +2,9 @@
 #'
 #' @description
 #' Returns the CellMarkerAccordion marker gene table for the requested species.
-#' This is a thin wrapper around the internal \code{.load_marker_data()} helper
-#' that also validates the data structure and optionally checks for duplicate
-#' CL_ID / gene combinations. The bundled tables are harmonised to the fixed
-#' Cell Ontology release \code{2026-06-08}; obsolete source terms are migrated
-#' to their unique official \code{replaced_by} terms.
+#' The bundled tables use Cell Ontology release \code{2026-06-08}. Pass
+#' \code{clData} to update the term IDs and labels in a derived copy. The
+#' source marker observations stay unchanged.
 #'
 #' The bundled tables integrate several source databases and therefore contain
 #' repeated \code{CL_ID} / \code{marker_symbol} pairs by design; the enrichment
@@ -24,6 +22,14 @@
 #' @param check_unique Logical; if \code{TRUE}, warn when duplicate
 #'   CL_ID / marker_symbol pairs are present in the data (default: \code{FALSE}).
 #'
+#' @param clData Optional ontology returned by \code{CLload()}. Pass the same
+#'   object as for mapping to update labels and follow unique CL replacements.
+#'   Omit for offline access to the original bundled marker snapshot.
+#' @param unresolved By default stop if any term is missing, obsolete without
+#'   a unique active replacement, or ambiguous. With \code{"drop"}, exclude
+#'   unresolved terms with a warning. At least one active term must remain.
+#'   Dropping terms may change the enrichment universe.
+#'
 #' @return Data frame with columns:
 #' \describe{
 #'   \item{\code{species}}{Species name.}
@@ -35,6 +41,10 @@
 #' The returned data frame carries ontology and source provenance attributes,
 #' including \code{ontology_release}, \code{ontology_url},
 #' \code{ontology_md5}, and \code{marker_repository_license}.
+#' With \code{clData}, the target release is separate from the original
+#' \code{marker_release}. The \code{term_audit} attribute lists original
+#' terms, target labels and IDs, replacement options, status and row counts.
+#' A changed label or scope may need biological review.
 #'
 #' @export
 #'
@@ -45,11 +55,13 @@
 #' # Markers for a specific cell type
 #' t_cell_markers <- subset(human_markers, CL_label == "T cell")
 #' head(t_cell_markers$marker_symbol)
-CLmarkers <- function(species = c("human", "mouse"), check_unique = FALSE) {
+CLmarkers <- function(species = c("human", "mouse"), check_unique = FALSE,
+                      clData = NULL, unresolved = c("error", "drop")) {
 
   species <- match.arg(species)
 
-  marker_data <- .load_marker_data(species)
+  unresolved <- match.arg(unresolved)
+  marker_data <- .analysis_markers(species, clData, unresolved)
 
   if (check_unique) {
     dup_key <- paste(marker_data$CL_ID, marker_data$marker_symbol, sep = "||")

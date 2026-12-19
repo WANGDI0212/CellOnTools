@@ -6,21 +6,23 @@
 \usage{
 CLdownload(
   dest_file = "cl.obo",
-  url = "https://purl.obolibrary.org/obo/cl/releases/2026-06-08/cl.obo",
-  overwrite = FALSE
+  url = NULL,
+  overwrite = FALSE,
+  release = "latest"
 )
 }
 \arguments{
 \item{dest_file}{Destination file path (default: \code{"cl.obo"} in the
 current working directory).}
 
-\item{url}{URL to download from (default: the versioned OBO Foundry URL for
-Cell Ontology release \code{2026-06-08}). Custom URLs are structurally
-validated as Cell Ontology OBO files but are not required to match the
-package's pinned release.}
+\item{url}{Optional custom URL. Custom files are structurally checked.
+Use either a URL or a release, never both.}
 
 \item{overwrite}{Logical; if \code{FALSE} (default), stop if the destination
 file already exists.}
+
+\item{release}{"latest" or an explicit YYYY-MM-DD official release.
+A failed latest lookup stops before replacing the destination.}
 }
 \value{
 Invisibly returns the normalised path to the downloaded file.
@@ -28,9 +30,9 @@ Invisibly returns the normalised path to the downloaded file.
 \description{
 Downloads the Cell Ontology OBO file from OBO Foundry (or a custom URL) and
 validates the downloaded content before replacing the destination file. The
-default is the fixed \code{2026-06-08} release. Its OBO version header and MD5
-checksum are verified, and all fallback URLs point to the same tagged
-release rather than to a moving latest/master branch.
+default resolves the latest official stable tag via GitHub. Every mirror
+must serve that exact release. Downloads are checked against a published
+SHA-256 digest when available and known checksums for historical releases.
 }
 \details{
 Each network attempt is limited to 60 seconds and the complete fallback
@@ -47,7 +49,7 @@ CLdownload()
 CLdownload(dest_file = "data/cl.obo")
 
 # Download a different versioned release explicitly
-CLdownload(url = "https://purl.obolibrary.org/obo/cl/releases/2025-12-16/cl.obo")
+CLdownload("historical.obo", release = "2026-06-08")
 
 # Load the downloaded file
 clData <- CLload(local_obo = "cl.obo", prefer_local = TRUE)

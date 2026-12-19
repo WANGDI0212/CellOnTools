@@ -1,33 +1,28 @@
-## Test environments
+## CellOnTools 0.2.0 local checks
 
-* Local: Windows 10, R 4.4.2
-* Minimum-version CI: Ubuntu, R 4.4
-* The configured GitHub Actions matrix covers macOS/Windows/Ubuntu,
-  R-devel/release/oldrel, and the declared minimum R 4.4.
+Windows 10 x64, R 4.4.2, UTF-8, Pandoc 3.1.1. The GitHub Actions matrix
+also defines macOS and Ubuntu jobs. The results below describe the local
+Windows run only.
 
 ## R CMD check results
 
-0 errors | 0 warnings | 2 notes
+`R CMD check --no-manual CellOnTools_0.2.0.tar.gz`
 
-* `New submission`
-* `unable to verify current time`
+0 errors | 0 warnings | 1 note
 
-The second NOTE is environmental: the check machine could not contact a time
-server. Installed-package tests completed with 382 passes, no failures, no
-warnings, and no skips under R 4.4.2.
-
-The incoming-feasibility check also reported connection resets/timeouts for
-three GitHub URLs belonging to the cited CellMarkerAccordion data source. All
-three URLs were independently confirmed reachable on 2026-07-14 and are kept
-for data provenance.
+The data encoding check reported 21 marked UTF-8 strings in the bundled
+marker data. The original data and their UTF-8 characters are retained.
+Examples, help pages, vignette rebuilding and installed-package tests passed.
+The test suite recorded 470 passes, no failures, no skips and no warnings.
+PDF manual generation and CRAN incoming checks were outside this run.
 
 ## Notes for reviewers
 
-* Functionality that depends on external services (AnnotationHub, the EBI
-  Ontology Lookup Service) or on heavier Bioconductor packages
-  (clusterProfiler, rols, AnnotationHub, S4Vectors) is placed under `Suggests`.
-  All such functions guard their dependencies with `requireNamespace()` and
-  fail with an informative message; their examples are wrapped in `\dontrun{}`.
-* The bundled `CellMarkerAccordion_*` datasets are derived from the
-  CellMarkerAccordion marker-gene resource (healthy collections), harmonised to
-  Cell Ontology terms.
+* Release discovery and downloads use version-specific URLs. Unit tests mock
+  external lookups and use small local fixtures. Network examples are in
+  `\dontrun{}` or excluded from vignette evaluation.
+* Both mapping functions validate candidate identifiers against the target
+  ontology. Local search can run without the optional OLS client.
+* The bundled CellMarkerAccordion healthy human and mouse tables retain the
+  2026-06-08 Cell Ontology provenance. Explicit target harmonisation keeps
+  an audit of changes and unresolved terms. The original tables are unchanged.

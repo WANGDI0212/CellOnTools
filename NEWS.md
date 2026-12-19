@@ -1,3 +1,23 @@
+# CellOnTools 0.2.0
+
+* `CLload()` and `CLdownload()` now resolve the latest stable official CL
+  release by default. Request a date for reproducibility. Separate caches,
+  header validation, published digests and file hashes support auditing.
+  A failed latest lookup allows warned cache reuse in `CLload()`.
+* `CLversion()` reports package, official, OLS, loaded and marker versions.
+  Use `online = FALSE` to avoid all remote lookups.
+* `CLmap()` and `CLmapInteractive()` validate candidates against the supplied
+  `clData` or the default ontology. Release differences trigger a warning.
+  The new `source` argument selects automatic, OLS-only or local search.
+  The first default call requires `ontologyIndex` and a valid OBO.
+  Results retain the original input order and include a candidate audit.
+* `CLmarkers()`, `CLenricher()` and `CLcompareCluster()` accept `clData`
+  to reconcile IDs and labels with the target. The original 2026-06-08
+  marker snapshot remains available offline. Unresolved terms require an
+  explicit decision before exclusion.
+* Added regression tests for release discovery, failed lookups, offline
+  search, version drift, label changes and replacement chains.
+
 # CellOnTools 0.1.1
 
 ## Compatibility

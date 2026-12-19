@@ -3,9 +3,9 @@
 #' @description
 #' Downloads the Cell Ontology OBO file from OBO Foundry (or a custom URL) and
 #' validates the downloaded content before replacing the destination file. The
-#' default is the fixed \code{2026-06-08} release. Its OBO version header and MD5
-#' checksum are verified, and all fallback URLs point to the same tagged
-#' release rather than to a moving latest/master branch.
+#' default resolves the latest official stable tag via GitHub. Every mirror
+#' must serve that exact release. Downloads are checked against a published
+#' SHA-256 digest when available and known checksums for historical releases.
 #'
 #' @details
 #' Each network attempt is limited to 60 seconds and the complete fallback
@@ -15,10 +15,10 @@
 #'
 #' @param dest_file Destination file path (default: \code{"cl.obo"} in the
 #'   current working directory).
-#' @param url URL to download from (default: the versioned OBO Foundry URL for
-#'   Cell Ontology release \code{2026-06-08}). Custom URLs are structurally
-#'   validated as Cell Ontology OBO files but are not required to match the
-#'   package's pinned release.
+#' @param url Optional custom URL. Custom files are structurally checked.
+#'   Use either a URL or a release, never both.
+#' @param release "latest" or an explicit YYYY-MM-DD official release.
+#'   A failed latest lookup stops before replacing the destination.
 #' @param overwrite Logical; if \code{FALSE} (default), stop if the destination
 #'   file already exists.
 #'
@@ -35,19 +35,31 @@
 #' CLdownload(dest_file = "data/cl.obo")
 #'
 #' # Download a different versioned release explicitly
-#' CLdownload(url = "https://purl.obolibrary.org/obo/cl/releases/2025-12-16/cl.obo")
+#' CLdownload("historical.obo", release = "2026-06-08")
 #'
 #' # Load the downloaded file
 #' clData <- CLload(local_obo = "cl.obo", prefer_local = TRUE)
 #' }
 CLdownload <- function(dest_file = "cl.obo",
-                       url       = "https://purl.obolibrary.org/obo/cl/releases/2026-06-08/cl.obo",
-                       overwrite = FALSE) {
+                       url = NULL,
+                       overwrite = FALSE,
+                       release = "latest") {
 
   # ---- Validate arguments ----
   if (!is.character(dest_file) || length(dest_file) != 1L ||
       is.na(dest_file) || !nzchar(trimws(dest_file))) {
     stop("`dest_file` must be a single non-empty character string.", call. = FALSE)
+  }
+  overwrite <- .validate_logical_scalar(overwrite, "overwrite")
+  if (!is.null(url) && !missing(release)) {
+    stop("Specify only one of url and release.", call. = FALSE)
+  }
+  if (is.null(url)) {
+    .validate_cl_release(release)
+    if (file.exists(dest_file) && !overwrite) {
+      stop("File already exists: ", dest_file, call. = FALSE)
+    }
+    url <- .cl_release_urls(.resolve_cl_release(release))[1L]
   }
   if (!is.character(url) || length(url) != 1L ||
       is.na(url) || !nzchar(trimws(url))) {
@@ -56,10 +68,6 @@ CLdownload <- function(dest_file = "cl.obo",
   if (!grepl("^https?://", url)) {
     stop("`url` must start with http:// or https://", call. = FALSE)
   }
-  if (!is.logical(overwrite) || length(overwrite) != 1L || is.na(overwrite)) {
-    stop("`overwrite` must be TRUE or FALSE.", call. = FALSE)
-  }
-
   # ---- Create destination directory if needed ----
   dest_dir <- dirname(dest_file)
   if (!dir.exists(dest_dir)) {
@@ -379,7 +387,9 @@ CLdownload <- function(dest_file = "cl.obo",
     stop("Downloaded file is missing or empty.", call. = FALSE)
   }
 
-  con <- file(path, open = "rt", encoding = "UTF-8")
+  # Mark UTF-8 on read. Converting the stream to a non-UTF-8 native
+  # locale can silently truncate the file before its first CL term.
+  con <- file(path, open = "rb")
   on.exit(close(con), add = TRUE)
 
   has_format <- FALSE
@@ -392,7 +402,7 @@ CLdownload <- function(dest_file = "cl.obo",
 
   repeat {
     lines <- tryCatch(
-      suppressWarnings(readLines(con, n = 1000L, warn = FALSE)),
+      readLines(con, n = 1000L, warn = FALSE, encoding = "UTF-8"),
       error = function(e) {
         stop("Downloaded file could not be read as text: ",
              conditionMessage(e), call. = FALSE)
@@ -417,7 +427,11 @@ CLdownload <- function(dest_file = "cl.obo",
     ))
     version_lines <- c(version_lines, grep("^data-version:", lines, value = TRUE))
 
-    for (line in lines) {
+    # Once a CL term is established, continue scanning for HTML and
+    # conflicting headers, without testing each remaining line individually.
+    if (has_cl_term) next
+    events <- grep("^\\[[^]]+\\]$|^id:\\s*CL:\\d+\\s*$", lines, perl = TRUE)
+    for (line in lines[events]) {
       if (identical(line, "[Term]")) {
         has_term <- TRUE
         in_term_stanza <- TRUE
@@ -429,6 +443,7 @@ CLdownload <- function(dest_file = "cl.obo",
       }
       if (in_term_stanza && grepl("^id:\\s*CL:\\d+\\s*$", line, perl = TRUE)) {
         has_cl_term <- TRUE
+        break
       }
     }
 
@@ -442,6 +457,9 @@ CLdownload <- function(dest_file = "cl.obo",
   if (!has_cl_term) problems <- c(problems, "missing CL term ID")
 
   if (!is.null(expected_release)) {
+    if (length(unique(version_lines)) > 1L) {
+      problems <- c(problems, "conflicting data-version headers")
+    }
     actual_release <- .cl_release_from_header(version_lines)
     expected_release <- .normalise_cl_release(expected_release)
     if (is.na(actual_release)) {
@@ -467,6 +485,13 @@ CLdownload <- function(dest_file = "cl.obo",
           ", found ", actual_md5, ")"
         )
       )
+    }
+  }
+
+  if (!is.null(expected_release) && !is.na(expected_release)) {
+    sha <- .release_digests[[expected_release]]
+    if (!is.null(sha) && !identical(sha, digest::digest(file = path, algo = "sha256"))) {
+      problems <- c(problems, "SHA-256 checksum mismatch for official cl.obo")
     }
   }
 

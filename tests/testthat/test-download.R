@@ -127,6 +127,7 @@ test_that("CLdownload retries the fallback URL after invalid primary content", {
   fixture_md5 <- unname(tools::md5sum(reference))
 
   testthat::local_mocked_bindings(
+    .latest_cl_release = function() "2026-06-08",
     .cl_release_md5 = function(release) fixture_md5,
     .download_obo_file = function(args) {
       attempted_urls <<- c(attempted_urls, args$url)
@@ -161,6 +162,7 @@ test_that("default download rejects a wrong release without replacing a file", {
     fixed = TRUE
   )
   testthat::local_mocked_bindings(
+    .latest_cl_release = function() "2026-06-08",
     .cl_release_md5 = function(release) NA_character_,
     .download_obo_file = function(args) {
       writeLines(wrong_release, args$destfile)
@@ -287,4 +289,33 @@ test_that("download timeout options reject invalid values", {
     )),
     "CellOnTools.download_timeout"
   )
+})
+
+test_that("OBO scanning checks stanza boundaries and later chunks", {
+  path <- tempfile(fileext = ".obo")
+  on.exit(unlink(path), add = TRUE)
+  validate <- CellOnTools:::.validate_cl_obo_file
+  writeLines(c(valid_cl_obo[1:4], rep("", 995), valid_cl_obo[5:7]), path)
+  expect_true(validate(path, "2026-06-08"))
+  writeLines(c(valid_cl_obo, rep("", 1000), "<html>"), path)
+  expect_error(validate(path), "HTML")
+  writeLines(c(valid_cl_obo, rep("", 1000), "data-version: releases/2026-07-01"), path)
+  expect_error(validate(path, "2026-06-08"), "conflicting")
+  writeLines(c(valid_cl_obo[1:5], "[Typedef]", valid_cl_obo[6:7]), path)
+  expect_error(validate(path), "missing CL term")
+})
+
+test_that("Unicode before the first CL term does not truncate an OBO under LC_CTYPE C", {
+  skip_if_not_installed("ontologyIndex")
+  path <- tempfile(fileext = ".obo")
+  on.exit(unlink(path), add = TRUE)
+  lines <- append(valid_cl_obo, "remark: \u03b1 and \u03b2", after = 3L)
+  lines[length(lines)] <- "name: \u03b2 cell"
+  writeLines(enc2utf8(lines), path, useBytes = TRUE)
+  old <- Sys.getlocale("LC_CTYPE")
+  on.exit(suppressWarnings(Sys.setlocale("LC_CTYPE", old)), add = TRUE)
+  suppressWarnings(Sys.setlocale("LC_CTYPE", "C"))
+  expect_true(CellOnTools:::.validate_cl_obo_file(path))
+  cl <- CLload(local_obo = path, prefer_local = TRUE, verbose = FALSE)
+  expect_identical(enc2utf8(unname(cl$name["CL:0000000"])), "\u03b2 cell")
 })

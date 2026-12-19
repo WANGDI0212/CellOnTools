@@ -8,8 +8,8 @@
 #' @details
 #' Main functionality includes:
 #'
-#' - Loading the fixed 2026-06-08 Cell Ontology release, or an explicitly
-#'   selected AnnotationHub/local OBO source.
+#' - Loading the latest stable Cell Ontology release, a dated release, or a
+#'   selected AnnotationHub/local OBO source. Use \code{CLversion()} for provenance.
 #' - Converting between CL identifiers and labels.
 #' - Searching and mapping free-text cell type names to CL terms.
 #' - Extracting and plotting ontology hierarchy subgraphs.

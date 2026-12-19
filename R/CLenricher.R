@@ -21,6 +21,11 @@
 #' @param readable Logical; if \code{TRUE} and \code{geneType = "entrezid"},
 #'   convert Entrez IDs to gene symbols in the result (default: \code{FALSE}).
 #'
+#' @inheritParams CLmarkers
+#' @details Supply the analysis ontology to harmonise marker terms before
+#'   constructing gene sets. Non-null results record \code{marker_release}
+#'   and \code{ontology_release}. With \code{clData}, inspect the
+#'   \code{term_audit} attribute for changes or excluded terms.
 #' @return An \code{enrichResult} object from \pkg{clusterProfiler}, or
 #'   \code{NULL} if no significant enrichment is found.
 #'
@@ -47,7 +52,9 @@ CLenricher <- function(gene,
                        minGSSize     = 1L,
                        maxGSSize     = 10000L,
                        qvalueCutoff  = 0.2,
-                       readable      = FALSE) {
+                       readable      = FALSE,
+                       clData = NULL,
+                       unresolved = c("error", "drop")) {
 
   # ---- Argument matching ----
   geneType <- match.arg(geneType)
@@ -82,7 +89,8 @@ CLenricher <- function(gene,
   )
 
   # ---- Load marker data and build term maps ----
-  marker_data <- .load_marker_data(species)
+  unresolved <- match.arg(unresolved)
+  marker_data <- .analysis_markers(species, clData, unresolved)
   maps        <- .build_term_maps(marker_data, geneType = geneType)
 
   # ---- Prepare universe ----
@@ -126,11 +134,11 @@ CLenricher <- function(gene,
 
   # ---- Summary ----
   if (!is.null(result) && nrow(result@result) > 0L) {
-    message("Enrichment completed: ", nrow(result@result),
-            " significant cell type(s) found.")
+    message("Enrichment completed: ", nrow(as.data.frame(result)),
+            " cell type(s) passed the reporting cutoffs.")
   } else {
     message("No significant enrichment found.")
   }
 
-  result
+  .with_marker_provenance(result, marker_data)
 }

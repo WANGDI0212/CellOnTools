@@ -24,7 +24,7 @@ checks, and cross-dataset comparisons.
 
 | Task | Main functions |
 |---|---|
-| Load Cell Ontology releases | `CLload()`, `CLdownload()` |
+| Load Cell Ontology releases | `CLload()`, `CLdownload()`, `CLversion()` |
 | Convert between CL IDs and labels | `CLid2label()`, `CLlabel2id()` |
 | Search or map cell-type names | `CLsearchLabel()`, `CLmap()`, `CLmapInteractive()` |
 | Inspect ontology relationships | `CLancestors()`, `CLdescendants()`, `CLdepth()`, `CLcommonAncestor()` |
@@ -62,14 +62,15 @@ Alternatively, build and install from a local source checkout. Run these shell
 commands from the parent directory containing the `CellOnTools` folder:
 
 ```sh
+Rscript -e 'install.packages(c("curl", "digest", "jsonlite"), repos = "https://cloud.r-project.org")'
 R CMD build CellOnTools
-R CMD INSTALL CellOnTools_0.1.1.tar.gz
+R CMD INSTALL CellOnTools_0.2.0.tar.gz
 ```
 
 Or install an existing source tarball from R, using the path to your local file:
 
 ```r
-install.packages("CellOnTools_0.1.1.tar.gz", repos = NULL, type = "source")
+install.packages("CellOnTools_0.2.0.tar.gz", repos = NULL, type = "source")
 ```
 
 CellOnTools keeps several heavier packages in `Suggests` so that the base
@@ -77,11 +78,11 @@ install stays lightweight. Install only the pieces needed for your workflow:
 
 | Workflow | Suggested packages |
 |---|---|
-| Local OBO loading | `ontologyIndex` |
+| Default CL loading and local OBO parsing | `ontologyIndex` |
 | AnnotationHub loading | `AnnotationHub`, `S4Vectors` |
 | Semantic similarity | `ontologySimilarity` |
 | Hierarchy plots | `ggraph`, `ggplot2`, `igraph` |
-| OLS name mapping | `rols` |
+| OLS name mapping | `rols` and `ontologyIndex` for the default target |
 | Marker enrichment and plots | `clusterProfiler`, `enrichplot` |
 | Similarity heatmaps | `pheatmap` |
 
@@ -132,20 +133,31 @@ if (requireNamespace("clusterProfiler", quietly = TRUE)) {
 }
 ```
 
-Ontology operations use a loaded `ontology_index` object. By default,
-`CLload()` downloads once and caches the fixed, checksum-verified Cell Ontology
-release `2026-06-08`:
+### Choosing a release and reviewing mappings
+
+`CLload()` and `CLdownload()` resolve the latest stable
+[official CL release](https://github.com/obophenotype/cell-ontology/releases/latest).
+Each dated OBO is cached separately by `CLload()`. The first mapping may take
+longer because it loads the ontology. Pass the object to reuse it across calls.
 
 ```r
-# Fixed 2026-06-08 release (default):
 clData <- CLload()
+CLversion(clData)
+hits <- CLmap("acinar", returnType = "all", max_results = 10, clData = clData)
+hits[, c("cl_id", "cl_label", "mapping_source", "validation_status")]
+attr(hits, "candidate_audit")
 
-# Or manage the same versioned OBO file explicitly:
-CLdownload(dest_file = "cl.obo")
-clData <- CLload(local_obo = "cl.obo", prefer_local = TRUE)
+# Align marker terms with the same ontology before enrichment
+human <- CLmarkers("human", clData = clData)
+table(attr(human, "term_audit")$validation_status)
+# Also pass clData = clData to CLenricher() and CLcompareCluster().
 
-# Legacy AnnotationHub loading remains available when requested explicitly:
-clData_2023 <- CLload(yearAdded = "2023")
+# Reproduce a dated analysis or work entirely offline after the download
+CLdownload("cl-2026-06-08.obo", release = "2026-06-08")
+historical <- CLload(local_obo = "cl-2026-06-08.obo", prefer_local = TRUE,
+                     release = "2026-06-08")
+CLmap("acinar", clData = historical, source = "local", max_results = 10)
+CLversion(historical, online = FALSE)
 
 CLid2label("CL:0000084", clData)
 CLsearchLabel("T cell", clData, max_results = 5)
@@ -159,6 +171,7 @@ the complete fallback sequence; slower networks can raise them explicitly:
 
 ```r
 options(
+  CellOnTools.metadata_timeout = 15,
   CellOnTools.download_timeout = 90,
   CellOnTools.download_total_timeout = 300
 )
@@ -275,13 +288,36 @@ ontology; inspect `clData$obsolete` when an analysis must exclude them.
 
 ## Reproducibility Notes
 
-Network-dependent functions (`CLload()`, `CLmap()`, `CLmapInteractive()`) and
-functions relying on optional packages validate inputs first and return
-actionable dependency or API errors. The default ontology file is pinned by
-release header and MD5, while OLS mapping stops if OLS is no longer serving
-`2026-06-08`; this prevents silent mixing of releases. For scripted analyses,
-guard network calls with `tryCatch()` and export intermediate mapping,
-enrichment, and roll-up tables alongside figures.
+Use `CLload(release = "2026-06-08")` to request a specific dated release.
+The optional `yearAdded` argument still selects AnnotationHub. Downloads
+check the OBO structure and date, the GitHub asset SHA-256 when available
+during discovery, and known historical checksums. Set `CellOnTools.cache_dir`
+to choose the cache location. If release discovery fails, `CLload()` warns
+and can reuse a validated cache. `CLdownload()` stops if the latest date
+cannot be established. Use `CLversion(clData, online = FALSE)` to record the
+file path, date and digests. Archive the file if exact reproduction matters.
+
+`CLmap()` and `CLmapInteractive()` accept OLS candidates only after target
+validation. A different OLS date produces a warning. A renamed term uses
+the target label. Only unique replacement chains ending in an active CL ID
+are followed. Inspect `attr(hits, "candidate_audit")` for missing, obsolete
+and ambiguous candidates, and check the tissue context before selecting a
+match. For example, "acinar" alone can retrieve terms for several organs.
+In a pancreatic sample, inspect the candidate for pancreatic acinar cell
+(`CL:0002064`) before deciding whether it fits the evidence.
+Save the R object or export its audit separately because CSV drops attributes.
+
+The default `source = "auto"` can switch to local label and exact-synonym
+search when OLS is unavailable or returns no usable hits. Use `source = "ols"`
+for OLS only, or `source = "local"` with a supplied ontology for repeatable
+offline searches. OLS rankings may change independently of the target OBO.
+
+Without `clData`, marker functions retain the original offline snapshot.
+With it, `marker_release` identifies the original marker ontology and
+`ontology_release` identifies the analysis target. Unresolved marker terms
+stop the analysis by default. Explicit `unresolved = "drop"` warns and
+excludes them if active terms remain. Review `term_audit` before interpreting
+a changed enrichment universe.
 
 ## Data Provenance And Citation
 

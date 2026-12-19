@@ -54,19 +54,19 @@
   release <- .normalise_cl_release(
     attr(marker_data, "ontology_release", exact = TRUE)
   )
-  if (is.na(release) || !identical(release, .CL_RELEASE)) {
+  if (is.na(release) || !identical(release, .CL_MARKER_RELEASE)) {
     stop(
       "Marker data for species '", species,
-      "' is not harmonised to Cell Ontology release ", .CL_RELEASE, ".",
+      "' is not harmonised to Cell Ontology release ", .CL_MARKER_RELEASE, ".",
       call. = FALSE
     )
   }
   if (!identical(
     attr(marker_data, "ontology_url", exact = TRUE),
-    .CL_RELEASE_URL
+    .CL_MARKER_RELEASE_URL
   ) || !identical(
     tolower(attr(marker_data, "ontology_md5", exact = TRUE)),
-    .CL_RELEASE_MD5
+    .CL_MARKER_RELEASE_MD5
   )) {
     stop(
       "Marker data for species '", species,
@@ -288,5 +288,52 @@
   result@gene2Symbol <- stats::setNames(symbols, source_ids)
   result@keytype <- "ENTREZID"
   result@readable <- TRUE
+  result
+}
+
+# The shipped object and its provenance are immutable. Only a derived copy
+# receives new labels/IDs. Keep an audit for every original term, even drops.
+.analysis_markers <- function(species, clData, unresolved) {
+  if (!is.null(clData)) .validate_cldata(clData)
+  x <- .load_marker_data(species)
+  if (is.null(clData)) return(x)
+  first <- !duplicated(x$CL_ID)
+  audit <- .resolve_cl_terms(x$CL_ID[first], x$CL_label[first], clData)
+  idx <- match(x$CL_ID, audit$original_id)
+  audit$n_rows <- tabulate(idx, nbins = nrow(audit))
+  bad <- is.na(audit$cl_id)
+  if (any(bad)) {
+    msg <- paste0(sum(bad), " unresolved marker term(s), ",
+                  sum(audit$n_rows[bad]), " rows: ",
+                  paste(head(audit$original_id[bad], 4L), collapse = ", "))
+    if (unresolved == "error" || all(bad)) {
+      stop(msg, ". Inspect the ontology or explicitly use unresolved = 'drop' ",
+           "if some active terms remain.", call. = FALSE)
+    }
+    warning("Dropping ", msg, call. = FALSE)
+    x <- x[!bad[idx], , drop = FALSE]
+    idx <- idx[!bad[idx]]
+  }
+  x$CL_ID <- audit$cl_id[idx]
+  x$CL_label <- audit$cl_label[idx]
+  attr(x, "marker_release") <- .CL_MARKER_RELEASE
+  attr(x, "marker_ontology_url") <- .CL_MARKER_RELEASE_URL
+  attr(x, "marker_ontology_md5") <- .CL_MARKER_RELEASE_MD5
+  attr(x, "ontology_release") <- .cl_ontology_release(clData)
+  attr(x, "ontology_url") <- NULL
+  for (key in c("ontology_source", "ontology_md5", "ontology_sha256")) {
+    attr(x, key) <- attr(clData, key, exact = TRUE)
+  }
+  attr(x, "term_audit") <- audit
+  x
+}
+
+.with_marker_provenance <- function(result, markers) {
+  if (is.null(result)) return(NULL)
+  attr(result, "marker_release") <- .CL_MARKER_RELEASE
+  for (key in c("ontology_release", "ontology_source", "ontology_md5",
+                "ontology_sha256", "term_audit")) {
+    attr(result, key) <- attr(markers, key, exact = TRUE)
+  }
   result
 }

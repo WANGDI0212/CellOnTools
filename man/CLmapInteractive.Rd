@@ -10,7 +10,9 @@ CLmapInteractive(
   n_candidates = 20L,
   auto_accept = FALSE,
   show_details = FALSE,
-  items_per_page = 10L
+  items_per_page = 10L,
+  clData = NULL,
+  source = c("auto", "ols", "local")
 )
 }
 \arguments{
@@ -31,6 +33,16 @@ for each candidate (default: \code{FALSE}).}
 
 \item{items_per_page}{Number of candidates to display per page
 (default: \code{10}).}
+
+\item{clData}{Target ontology. If omitted, \code{CLload()} resolves the
+latest stable release once for the batch. An explicit object fixes the
+target across calls. Invalid-only batches skip all network requests.}
+
+\item{source}{Candidate source. The default \code{"auto"} tries OLS
+and falls back to local search on service failure or no usable hits.
+\code{"ols"} requires a verifiable OLS version and never falls back.
+\code{"local"} requires \code{clData} and searches normalised labels
+from word starts and matches exact OBO synonyms without network access.}
 }
 \value{
 Depends on \code{returnType}:
@@ -41,12 +53,21 @@ Depends on \code{returnType}:
 \code{user_selected}, and \code{ontology_release}.
 \item \code{"id"} / \code{"label"}: named character vector.
 }
+
+Data frames also record \code{mapping_source}, \code{ols_release},
+\code{original_id}, \code{original_label} and \code{validation_status}.
+The audit records active, renamed, replaced, unavailable, obsolete or
+review_required terms. Ambiguous replacements and cycles require review.
+Check the biological meaning of a suggestion before accepting it.
 }
 \description{
-Presents OLS search results for each query term in an interactive console
+Presents validated search results for each query term in an interactive console
 session, allowing the user to select, skip, or search for alternative terms.
-Before searching, the function verifies that OLS is serving the package's
-pinned Cell Ontology release (\code{2026-06-08}) and stops on a mismatch.
+Candidates are checked against a single target ontology. A difference
+between the OLS and target dates triggers a warning. Only active IDs or
+unambiguous active replacements are returned, using the target labels.
+Inspect \code{attr(result, "candidate_audit")} for original candidates,
+replacement options and validation outcomes, including rejected IDs.
 }
 \section{Interactive commands}{
 

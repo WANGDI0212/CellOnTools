@@ -202,6 +202,10 @@
       query_actual = info$query_actual,
       cl_label = info$candidates$cl_label[candidate],
       cl_id = info$candidates$cl_id[candidate],
+      mapping_source = info$mapping_source,
+      original_id = info$candidates$original_id[candidate],
+      original_label = info$candidates$original_label[candidate],
+      validation_status = info$candidates$validation_status[candidate],
       selection_mode = selection_mode,
       match_status = "matched",
       error_message = NA_character_
@@ -213,6 +217,10 @@
     query_actual = info$query_actual,
     cl_label = NA_character_,
     cl_id = NA_character_,
+    mapping_source = info$mapping_source,
+    original_id = NA_character_,
+    original_label = NA_character_,
+    validation_status = NA_character_,
     selection_mode = if (is.null(selection_mode)) info$status else selection_mode,
     match_status = info$status,
     error_message = info$error_message

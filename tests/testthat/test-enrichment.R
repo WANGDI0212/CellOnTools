@@ -130,3 +130,23 @@ test_that("CLcompareCluster errors on empty clusters unless told to drop them", 
   expect_error(CLcompareCluster(list(A = "CD3D"), drop_empty_clusters = NA),
                "drop_empty_clusters.*TRUE or FALSE")
 })
+
+test_that("target provenance reaches both enrichment result classes", {
+  skip_if_not_installed("clusterProfiler")
+  cl <- test_cl_data()
+  terms <- unique(CLmarkers("human")[c("CL_ID", "CL_label")])
+  cl$id <- terms$CL_ID
+  cl$name <- stats::setNames(terms$CL_label, cl$id)
+  cl$name[1] <- "updated label"
+  attr(cl, "ontology_release") <- "2026-11-13"
+  genes <- list(T = c("CD3D", "CD3E", "CD8A", "CD8B", "CCR7"),
+                B = c("CD79A", "MS4A1", "CD19"))
+  one <- suppressMessages(CLenricher(genes$T, clData = cl))
+  multi <- suppressMessages(CLcompareCluster(genes, clData = cl))
+  for (result in list(one, multi)) {
+    expect_identical(attr(result, "marker_release"), "2026-06-08")
+    expect_identical(attr(result, "ontology_release"), "2026-11-13")
+    expect_identical(attr(result, "term_audit")$validation_status[1], "renamed")
+    expect_gt(nrow(as.data.frame(result)), 0L)
+  }
+})

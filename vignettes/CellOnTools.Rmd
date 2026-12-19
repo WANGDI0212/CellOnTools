@@ -30,14 +30,13 @@ directed acyclic graph (DAG) in which each term is linked to more general
 parent terms. **CellOnTools** provides a consistent, well-validated R interface
 to common CL operations together with marker-gene over-representation analysis:
 
-* load the fixed Cell Ontology release or an explicitly selected legacy/local
-  release;
+* load the latest stable Cell Ontology or a dated, local or AnnotationHub source;
 * convert between CL identifiers and labels, and search labels;
 * query ancestors, descendants, depth, and common ancestors;
 * extract and plot hierarchy subgraphs;
 * compute Resnik / Lin semantic similarity;
 * roll fine-grained terms up to coarser shared ancestors;
-* map free-text cell-type names to CL terms via the Ontology Lookup Service;
+* map free-text cell-type names to CL terms locally or via the Ontology Lookup Service;
 * test gene sets for enrichment of cell-type markers using bundled healthy
   human and mouse CellMarkerAccordion annotations.
 
@@ -76,24 +75,41 @@ loaded object's `obsolete` field when active-term-only analysis is required.
 ## Loading the Cell Ontology
 
 In normal use you load the ontology once and reuse the object. `CLload()` uses
-the fixed, checksum-verified `2026-06-08` release by default and caches it in
-the user cache directory:
+the latest stable official release by default and keeps separate dated
+files in the user cache. When discovery fails, a warning identifies any
+validated cache used instead.
 
 ```{r load-network, eval = FALSE, purl = FALSE}
-# Fixed 2026-06-08 release (default):
 clData <- CLload()
+CLversion(clData)
+historical <- CLload(release = "2026-06-08")
 
 # Or manage the same versioned file explicitly:
-CLdownload(dest_file = "cl.obo")
+CLdownload(dest_file = "cl.obo", release = attr(clData, "ontology_release"))
 clData <- CLload(local_obo = "cl.obo", prefer_local = TRUE)
 
 # Legacy AnnotationHub selection remains explicit:
 clData_2023 <- CLload(yearAdded = "2023")
 ```
 
-Both the default cache and `CLdownload()` verify the release header and official
-MD5 before parsing. The returned object records `ontology_release` and
-`ontology_source` attributes for audit trails.
+Official downloads verify the release header and check known digests, including
+the official asset SHA-256 when supplied during latest-release discovery.
+Record `CLversion(clData, online = FALSE)` with your results. Use a dated
+release and archive the file to reproduce an analysis.
+
+Supply the same ontology to `CLmarkers()`, `CLenricher()` and
+`CLcompareCluster()` to harmonise bundled labels and IDs without changing the
+marker source data. Review renamed or replaced terms and any changes of
+scope. Use `unresolved = "drop"` only if removing unresolved rows and
+changing the enrichment universe is appropriate. Omitting `clData` preserves
+the offline marker snapshot.
+
+```{r align-markers, eval = FALSE, purl = FALSE}
+human <- CLmarkers("human", clData = clData)
+table(attr(human, "term_audit")$validation_status)
+attr(human, "marker_release")
+attr(human, "ontology_release")
+```
 
 To keep this vignette fast and free of network access, the examples below use a
 small, hand-built ontology that mimics the structure of CL:
@@ -366,21 +382,36 @@ The recommended pattern is:
 ## Mapping free-text names to CL terms
 
 `CLmap()` (batch) and `CLmapInteractive()` (console review) resolve free-text
-cell-type names to CL terms through the EBI Ontology Lookup Service. These
-require network access and the **rols** package. Mapping proceeds only when OLS
-reports the same `2026-06-08` release; otherwise it stops before searching:
+cell-type names against a target ontology. The following local search uses
+the toy ontology and performs no network requests.
 
-```{r map-network, eval = FALSE, purl = FALSE}
-CLmap(c("T cell", "B cell", "classical monocyte"), returnType = "id")
+```{r map-local, purl = FALSE}
+CLmap("T cell", clData = clData, source = "local", verbose = FALSE)
 ```
 
-Because OLS is network-dependent, manuscript and pipeline code should record
-failures rather than allowing one API outage to erase local results:
+With the default `source = "auto"`, OLS provides candidates via **rols**.
+A release difference triggers a warning. Every candidate must resolve to an
+active target ID. Unique replacements and target label changes are recorded,
+while missing IDs, ambiguous replacements and cycles are excluded. Inspect
+the audit for the source, original IDs and validation decisions. Review
+organ-specific matches for ambiguous inputs such as "acinar".
+
+```{r map-network, eval = FALSE, purl = FALSE}
+target <- CLload()
+hits <- CLmap("acinar", max_results = 10, clData = target)
+attr(hits, "candidate_audit")
+CLmapInteractive("acinar", clData = target)
+```
+
+Automatic local fallback uses normalised matches from word starts and exact OBO
+synonyms. Local results can differ from OLS rankings. For a strict OLS
+workflow, request `source = "ols"` and record service failures.
 
 ```{r map-guard, eval = FALSE, purl = FALSE}
 ols_candidates <- tryCatch(
   CLmap(c("naive CD4-positive alpha-beta T cell", "CD16-positive monocyte"),
-        max_results = 3, returnType = "all", verbose = FALSE),
+        max_results = 3, returnType = "all", clData = target,
+        source = "ols", verbose = FALSE),
   error = function(e) {
     data.frame(error_message = conditionMessage(e))
   }

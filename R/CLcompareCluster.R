@@ -26,6 +26,11 @@
 #'   cluster has no valid genes.  If \code{TRUE}, silently drop empty clusters
 #'   and continue.
 #'
+#' @inheritParams CLmarkers
+#' @details Supply the analysis ontology to harmonise marker terms before
+#'   constructing gene sets. Non-null results record \code{marker_release}
+#'   and \code{ontology_release}. With \code{clData}, inspect the
+#'   \code{term_audit} attribute for changes or excluded terms.
 #' @return A \code{compareClusterResult} object from \pkg{clusterProfiler}.
 #'
 #' @export
@@ -53,7 +58,9 @@ CLcompareCluster <- function(geneClusters,
                              maxGSSize          = 10000L,
                              qvalueCutoff       = 0.2,
                              readable           = FALSE,
-                             drop_empty_clusters = FALSE) {
+                             drop_empty_clusters = FALSE,
+                             clData = NULL,
+                             unresolved = c("error", "drop")) {
 
   # ---- Argument matching ----
   geneType <- match.arg(geneType)
@@ -122,7 +129,8 @@ CLcompareCluster <- function(geneClusters,
   }
 
   # ---- Load marker data and build term maps ----
-  marker_data <- .load_marker_data(species)
+  unresolved <- match.arg(unresolved)
+  marker_data <- .analysis_markers(species, clData, unresolved)
   maps        <- .build_term_maps(marker_data, geneType = geneType)
 
   # ---- Prepare universe ----
@@ -187,5 +195,5 @@ CLcompareCluster <- function(geneClusters,
     message("No significant enrichment found in any cluster.")
   }
 
-  result
+  .with_marker_provenance(result, marker_data)
 }

@@ -8,7 +8,9 @@ CLmap(
   query,
   returnType = c("all", "id", "label"),
   max_results = 1L,
-  verbose = TRUE
+  verbose = TRUE,
+  clData = NULL,
+  source = c("auto", "ols", "local")
 )
 }
 \arguments{
@@ -26,6 +28,16 @@ When \code{max_results > 1}, only \code{"all"} is supported.}
 \code{1}).  If \code{> 1}, \code{returnType} must be \code{"all"}.}
 
 \item{verbose}{Logical; if \code{TRUE} (default), print progress and summary.}
+
+\item{clData}{Target ontology. If omitted, \code{CLload()} resolves the
+latest stable release once for the batch. An explicit object fixes the
+target across calls. Invalid-only batches skip all network requests.}
+
+\item{source}{Candidate source. The default \code{"auto"} tries OLS
+and falls back to local search on service failure or no usable hits.
+\code{"ols"} requires a verifiable OLS version and never falls back.
+\code{"local"} requires \code{clData} and searches normalised labels
+from word starts and matches exact OBO synonyms without network access.}
 }
 \value{
 Depends on \code{returnType} and \code{max_results}:
@@ -39,13 +51,22 @@ Depends on \code{returnType} and \code{max_results}:
 }
 Returns \code{NA} for unmatched, errored, or invalid queries.
 Input order and duplicates are preserved.
+
+Data frames also record \code{mapping_source}, \code{ols_release},
+\code{original_id}, \code{original_label} and \code{validation_status}.
+The audit records active, renamed, replaced, unavailable, obsolete or
+review_required terms. Ambiguous replacements and cycles require review.
+Check the biological meaning of a suggestion before accepting it.
 }
 \description{
-Maps free-text cell type names to Cell Ontology terms via the OLS
+Maps free-text cell type names to Cell Ontology terms via local search or the OLS
 (Ontology Lookup Service) API.  Identical queries (after normalisation) are
 searched only once; results are mapped back to all occurrences in the input.
-Before searching, the function verifies that OLS is serving the package's
-pinned Cell Ontology release (\code{2026-06-08}) and stops on a mismatch.
+Candidates are checked against a single target ontology. A difference
+between the OLS and target dates triggers a warning. Only active IDs or
+unambiguous active replacements are returned, using the target labels.
+Inspect \code{attr(result, "candidate_audit")} for original candidates,
+replacement options and validation outcomes, including rejected IDs.
 }
 \section{Local reranking}{
 

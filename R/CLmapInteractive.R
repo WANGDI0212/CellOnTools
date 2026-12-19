@@ -1,10 +1,13 @@
 #' Interactively Map Cell Type Names to Cell Ontology Terms
 #'
 #' @description
-#' Presents OLS search results for each query term in an interactive console
+#' Presents validated search results for each query term in an interactive console
 #' session, allowing the user to select, skip, or search for alternative terms.
-#' Before searching, the function verifies that OLS is serving the package's
-#' pinned Cell Ontology release (\code{2026-06-08}) and stops on a mismatch.
+#' Candidates are checked against a single target ontology. A difference
+#' between the OLS and target dates triggers a warning. Only active IDs or
+#' unambiguous active replacements are returned, using the target labels.
+#' Inspect \code{attr(result, "candidate_audit")} for original candidates,
+#' replacement options and validation outcomes, including rejected IDs.
 #'
 #' @section Interactive commands:
 #' \describe{
@@ -34,6 +37,8 @@
 #' @param items_per_page Number of candidates to display per page
 #'   (default: \code{10}).
 #'
+#' @inheritParams CLmap
+#'
 #' @return Depends on \code{returnType}:
 #'   \itemize{
 #'     \item \code{"all"}: data frame with columns \code{query_original},
@@ -42,6 +47,12 @@
 #'       \code{user_selected}, and \code{ontology_release}.
 #'     \item \code{"id"} / \code{"label"}: named character vector.
 #'   }
+#'
+#'   Data frames also record \code{mapping_source}, \code{ols_release},
+#'   \code{original_id}, \code{original_label} and \code{validation_status}.
+#'   The audit records active, renamed, replaced, unavailable, obsolete or
+#'   review_required terms. Ambiguous replacements and cycles require review.
+#'   Check the biological meaning of a suggestion before accepting it.
 #'
 #' @export
 #'
@@ -88,7 +99,9 @@ CLmapInteractive <- function(query,
                              n_candidates   = 20L,
                              auto_accept    = FALSE,
                              show_details   = FALSE,
-                             items_per_page = 10L) {
+                             items_per_page = 10L,
+                             clData         = NULL,
+                             source         = c("auto", "ols", "local")) {
 
   .display_candidates <- function(q_orig, q_display, q_actual, candidates,
                                   qi, n_total, show_details,
@@ -126,7 +139,7 @@ CLmapInteractive <- function(query,
     } else if (identical(status, "no_match")) {
       cat("Status: no match found in Cell Ontology.\n\n")
     } else {
-      cat("Status: no result.\n\n")
+      cat("Status: ", status, "\n\n", sep = "")
     }
   }
 
@@ -202,18 +215,11 @@ CLmapInteractive <- function(query,
     warning("Non-interactive session detected. Enabling auto_accept.", call. = FALSE)
     auto_accept <- TRUE
   }
-  if (n_valid > 0L && !requireNamespace("rols", quietly = TRUE)) {
-    stop(
-      "Package 'rols' is required. Install with: BiocManager::install('rols')",
-      call. = FALSE
-    )
-  }
+  session <- .map_session(clData, match.arg(source), n_valid)
 
   # ========================================================================
   # Normalise and deduplicate
   # ========================================================================
-
-  if (n_valid > 0L) .assert_ols_cl_release()
 
   query_norm_all <- prepared$normalized
 
@@ -240,7 +246,7 @@ CLmapInteractive <- function(query,
 
   search_cache <- stats::setNames(vector("list", n_unique), query_norm_unique)
   for (i in seq_along(query_norm_unique)) {
-    search_cache[[i]] <- .map_search_candidates(
+    search_cache[[i]] <- session$search(
       unname(rep_original[i]),
       n_candidates
     )
@@ -299,7 +305,7 @@ CLmapInteractive <- function(query,
 
       if (sel$action == "new_search") {
         message("\nSearching for: \"", sel$choice, "\"...")
-        cur_info <- .map_search_candidates(sel$choice, n_candidates)
+        cur_info <- session$search(sel$choice, n_candidates)
         cur_page <- 1L
         if (identical(cur_info$status, "matched"))
           message("Found ", nrow(cur_info$candidates), " match(es).\n")
@@ -386,7 +392,12 @@ CLmapInteractive <- function(query,
         query_actual = NA_character_, cl_label = NA_character_,
         cl_id = NA_character_, selection_mode = "invalid_input",
         match_status = "invalid_input", user_selected = FALSE,
-        ontology_release = .CL_RELEASE,
+        ontology_release = session$release,
+        ols_release = session$ols,
+        mapping_source = NA_character_,
+        original_id = NA_character_,
+        original_label = NA_character_,
+        validation_status = NA_character_,
         stringsAsFactors = FALSE
       ))
     }
@@ -401,7 +412,12 @@ CLmapInteractive <- function(query,
       selection_mode = sel$selection_mode,
       match_status   = sel$match_status,
       user_selected  = identical(sel$selection_mode, "manual"),
-      ontology_release = .CL_RELEASE,
+      ontology_release = session$release,
+      ols_release = session$ols,
+      mapping_source = sel$mapping_source,
+      original_id = sel$original_id,
+      original_label = sel$original_label,
+      validation_status = sel$validation_status,
       stringsAsFactors = FALSE
     )
   })
@@ -433,6 +449,8 @@ CLmapInteractive <- function(query,
   message("  Auto default:                ", count_mode("auto_default"))
   message("  Skipped by user:             ", count_mode("skip"))
   message("  No match:                    ", count_mode("no_match"))
+  message("  Rejected by validation:      ", sum(selection_modes %in%
+            c("obsolete", "unavailable", "review_required")))
   message("  API error:                   ", count_mode("api_error"))
   message("  Quit unreviewed:             ", count_mode("quit_unreviewed"))
   message("")
@@ -447,13 +465,11 @@ CLmapInteractive <- function(query,
 
   if (returnType == "id") {
     out <- stats::setNames(df$cl_id, df$query_original)
-    attr(out, "ontology_release") <- .CL_RELEASE
-    return(out)
+    return(session$finish(out))
   }
   if (returnType == "label") {
     out <- stats::setNames(df$cl_label, df$query_original)
-    attr(out, "ontology_release") <- .CL_RELEASE
-    return(out)
+    return(session$finish(out))
   }
-  df
+  session$finish(df)
 }
