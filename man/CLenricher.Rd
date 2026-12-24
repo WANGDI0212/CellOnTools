@@ -31,8 +31,12 @@ CLenricher(
 
 \item{pAdjustMethod}{P-value adjustment method (default: \code{"BH"}).}
 
-\item{universe}{Background gene set (default: \code{NULL}, use all genes in
-the marker annotation).}
+\item{universe}{Background genes in the same identifier format as the
+query. The default \code{NULL} uses all annotated genes. A supplied
+background is intersected with the marker annotation. Only queries in
+this effective background enter the test. Queries outside the supplied
+background trigger a warning. An empty effective background or an empty
+query after filtering a supplied background triggers an error.}
 
 \item{minGSSize}{Minimum number of annotated marker genes a cell type must
 have to be tested (default: \code{1}).}
@@ -68,6 +72,10 @@ Supply the analysis ontology to harmonise marker terms before
 constructing gene sets. Non-null results record \code{marker_release}
 and \code{ontology_release}. With \code{clData}, inspect the
 \code{term_audit} attribute for changes or excluded terms.
+With a supplied background, the \code{universe_audit} attribute records
+the cleaned query list (\code{input_genes}, with one element named
+\code{gene}), cleaned \code{input_universe}, \code{effective_universe}
+and query IDs \code{outside_universe}.
 }
 \examples{
 \dontrun{

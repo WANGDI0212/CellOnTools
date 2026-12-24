@@ -34,8 +34,12 @@ is cleaned (NA, empty strings, and duplicates removed) before analysis.}
 
 \item{pAdjustMethod}{P-value adjustment method (default: \code{"BH"}).}
 
-\item{universe}{Background gene set (default: \code{NULL}, use all genes in
-the marker annotation).}
+\item{universe}{Background genes in the same identifier format as the
+clusters. The default \code{NULL} uses all annotated genes. A supplied
+background is intersected with the marker annotation. Only queries in
+this effective background enter the test. Queries outside the supplied
+background trigger a single warning across clusters. An empty effective
+background triggers an error.}
 
 \item{minGSSize}{Minimum number of annotated marker genes a cell type must
 have to be tested (default: \code{1}).}
@@ -50,8 +54,9 @@ have to be tested (default: \code{10000}).  Must be \code{>= minGSSize}.}
 convert Entrez IDs to gene symbols in the result (default: \code{FALSE}).}
 
 \item{drop_empty_clusters}{Logical; if \code{FALSE} (default), stop when a
-cluster has no valid genes.  If \code{TRUE}, silently drop empty clusters
-and continue.}
+cluster has no valid genes after cleaning and any supplied background
+filter. If \code{TRUE}, warn and drop empty clusters. At least one
+non-empty cluster must remain.}
 
 \item{clData}{Optional ontology returned by \code{CLload()}. Pass the same
 object as for mapping to update labels and follow unique CL replacements.
@@ -74,6 +79,10 @@ Supply the analysis ontology to harmonise marker terms before
 constructing gene sets. Non-null results record \code{marker_release}
 and \code{ontology_release}. With \code{clData}, inspect the
 \code{term_audit} attribute for changes or excluded terms.
+With a supplied background, the \code{universe_audit} attribute records
+the cleaned cluster list before filtering (\code{input_genes}), cleaned
+\code{input_universe}, \code{effective_universe} and query IDs
+\code{outside_universe}.
 }
 \examples{
 \dontrun{

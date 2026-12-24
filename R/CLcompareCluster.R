@@ -12,8 +12,12 @@
 #' @param pvalueCutoff P-value cutoff (default: \code{0.05}). Must be between
 #'   0 and 1.
 #' @param pAdjustMethod P-value adjustment method (default: \code{"BH"}).
-#' @param universe Background gene set (default: \code{NULL}, use all genes in
-#'   the marker annotation).
+#' @param universe Background genes in the same identifier format as the
+#'   clusters. The default \code{NULL} uses all annotated genes. A supplied
+#'   background is intersected with the marker annotation. Only queries in
+#'   this effective background enter the test. Queries outside the supplied
+#'   background trigger a single warning across clusters. An empty effective
+#'   background triggers an error.
 #' @param minGSSize Minimum number of annotated marker genes a cell type must
 #'   have to be tested (default: \code{1}).
 #' @param maxGSSize Maximum number of annotated marker genes a cell type may
@@ -23,14 +27,19 @@
 #' @param readable Logical; if \code{TRUE} and \code{geneType = "entrezid"},
 #'   convert Entrez IDs to gene symbols in the result (default: \code{FALSE}).
 #' @param drop_empty_clusters Logical; if \code{FALSE} (default), stop when a
-#'   cluster has no valid genes.  If \code{TRUE}, silently drop empty clusters
-#'   and continue.
+#'   cluster has no valid genes after cleaning and any supplied background
+#'   filter. If \code{TRUE}, warn and drop empty clusters. At least one
+#'   non-empty cluster must remain.
 #'
 #' @inheritParams CLmarkers
 #' @details Supply the analysis ontology to harmonise marker terms before
 #'   constructing gene sets. Non-null results record \code{marker_release}
 #'   and \code{ontology_release}. With \code{clData}, inspect the
 #'   \code{term_audit} attribute for changes or excluded terms.
+#'   With a supplied background, the \code{universe_audit} attribute records
+#'   the cleaned cluster list before filtering (\code{input_genes}), cleaned
+#'   \code{input_universe}, \code{effective_universe} and query IDs
+#'   \code{outside_universe}.
 #' @return A \code{compareClusterResult} object from \pkg{clusterProfiler}.
 #'
 #' @export
@@ -111,6 +120,15 @@ CLcompareCluster <- function(geneClusters,
     unique(x[!is.na(x) & nzchar(x)])
   })
 
+  # Restrict queries before applying the empty-cluster policy.
+  input_sizes <- lengths(geneClusters)
+  unresolved <- match.arg(unresolved)
+  marker_data <- .analysis_markers(species, clData, unresolved)
+  maps <- .build_term_maps(marker_data, geneType = geneType)
+  background <- .prepare_enrichment_universe(
+    geneClusters, universe, maps$term2gene$gene
+  )
+  geneClusters <- background$genes
   cluster_sizes <- lengths(geneClusters)
   empty_clusters <- names(geneClusters)[cluster_sizes == 0L]
 
@@ -128,30 +146,17 @@ CLcompareCluster <- function(geneClusters,
     }
   }
 
-  # ---- Load marker data and build term maps ----
-  unresolved <- match.arg(unresolved)
-  marker_data <- .analysis_markers(species, clData, unresolved)
-  maps        <- .build_term_maps(marker_data, geneType = geneType)
-
-  # ---- Prepare universe ----
-  if (is.null(universe)) {
-    universe <- unique(maps$term2gene$gene)
-  } else {
-    universe <- unique(as.character(universe[!is.na(universe) & nzchar(universe)]))
-  }
-
   # ---- Informative messages ----
   message("Running CL enrichment comparison across ",
           length(geneClusters), " cluster(s)...")
   message("  Gene type:        ", geneType)
   message("  Species:          ", species)
-  message("  Universe size:    ", length(universe))
+  .report_enrichment_universe(background)
   message("  Cell types in DB: ", length(unique(maps$term2gene$term)))
 
   for (cl_name in names(geneClusters)) {
-    n_mapped <- sum(geneClusters[[cl_name]] %in% maps$term2gene$gene)
-    message("  ", cl_name, ": ", length(geneClusters[[cl_name]]),
-            " gene(s), ", n_mapped, " mapped")
+    message("  ", cl_name, ": ", background$n_mapped[[cl_name]],
+            " / ", input_sizes[[cl_name]], " mapped to universe")
   }
 
   # ---- Define per-cluster enrichment function ----
@@ -160,7 +165,7 @@ CLcompareCluster <- function(geneClusters,
       gene          = gene,
       pvalueCutoff  = pvalueCutoff,
       pAdjustMethod = pAdjustMethod,
-      universe      = universe,
+      universe      = background$universe,
       minGSSize     = minGSSize,
       maxGSSize     = maxGSSize,
       qvalueCutoff  = qvalueCutoff,
@@ -195,5 +200,5 @@ CLcompareCluster <- function(geneClusters,
     message("No significant enrichment found in any cluster.")
   }
 
-  .with_marker_provenance(result, marker_data)
+  .with_marker_provenance(result, marker_data, background$audit)
 }
