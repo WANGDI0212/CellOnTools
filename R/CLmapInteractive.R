@@ -8,6 +8,10 @@
 #' unambiguous active replacements are returned, using the target labels.
 #' Inspect \code{attr(result, "candidate_audit")} for original candidates,
 #' replacement options and validation outcomes, including rejected IDs.
+#' As in \code{CLmap()}, marker signs are preserved. When multiple active
+#' terms share the strongest spelling, automatic acceptance leaves the ID
+#' missing with status \code{review_required}. Select a candidate manually
+#' to resolve the ambiguity.
 #'
 #' @section Interactive commands:
 #' \describe{
@@ -221,7 +225,7 @@ CLmapInteractive <- function(query,
   # Normalise and deduplicate
   # ========================================================================
 
-  query_norm_all <- prepared$normalized
+  query_norm_all <- session$keys(prepared)
 
   query_norm_unique <- unique(query_norm_all[valid_idx])
   n_unique <- length(query_norm_unique)
@@ -277,6 +281,9 @@ CLmapInteractive <- function(query,
 
       # Display
       if (has_cands) {
+        if (identical(cur_info$status, "review_required")) {
+          message(cur_info$error_message)
+        }
         tot_rows  <- nrow(cur_info$candidates)
         tot_pages <- ceiling(tot_rows / items_per_page)
         cur_page  <- max(1L, min(cur_page, tot_pages))

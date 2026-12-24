@@ -159,6 +159,50 @@
   list(term2gene = term2gene, term2name = term2name)
 }
 
+# Some enrichment backends count annotated queries before restricting hits
+# to the universe. Apply the same restriction to both sides of the test.
+# The default route retains the cleaned input in the original S4 slots.
+.prepare_enrichment_universe <- function(gene_sets, universe, annotated) {
+  annotated <- unique(as.character(annotated))
+  if (is.null(universe)) {
+    return(list(
+      genes = gene_sets, universe = annotated, audit = NULL,
+      n_mapped = vapply(gene_sets, function(x) sum(x %in% annotated), integer(1L))
+    ))
+  }
+
+  universe <- as.character(universe)
+  universe <- unique(universe[!is.na(universe) & nzchar(universe)])
+  if (!length(universe)) {
+    stop("`universe` must contain at least one valid gene.", call. = FALSE)
+  }
+  effective <- intersect(universe, annotated)
+  if (!length(effective)) {
+    stop("`universe` has no overlap with the marker annotation.", call. = FALSE)
+  }
+
+  outside <- setdiff(unlist(gene_sets, use.names = FALSE), universe)
+  if (length(outside)) {
+    .warn_compact(
+      paste0("Excluding ", length(outside), " distinct query gene(s) outside `universe`"),
+      outside
+    )
+  }
+  mapped <- lapply(gene_sets, intersect, effective)
+  list(
+    genes = mapped, universe = effective, n_mapped = lengths(mapped),
+    audit = list(input_genes = gene_sets, input_universe = universe,
+                 effective_universe = effective, outside_universe = outside)
+  )
+}
+
+.report_enrichment_universe <- function(background) {
+  if (!is.null(background$audit)) {
+    message("  Input universe size:     ", length(background$audit$input_universe))
+  }
+  message("  Effective universe size: ", length(background$universe))
+}
+
 # ----------------------------------------------------------------------------
 # .make_entrez2symbol_map
 # Build a named character vector mapping Entrez IDs to gene symbols.
@@ -328,9 +372,10 @@
   x
 }
 
-.with_marker_provenance <- function(result, markers) {
+.with_marker_provenance <- function(result, markers, universe_audit = NULL) {
   if (is.null(result)) return(NULL)
   attr(result, "marker_release") <- .CL_MARKER_RELEASE
+  attr(result, "universe_audit") <- universe_audit
   for (key in c("ontology_release", "ontology_source", "ontology_md5",
                 "ontology_sha256", "term_audit")) {
     attr(result, key) <- attr(markers, key, exact = TRUE)

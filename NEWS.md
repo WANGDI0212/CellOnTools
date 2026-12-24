@@ -1,3 +1,16 @@
+# CellOnTools 0.2.1
+
+* `CLmap()` and `CLmapInteractive()` keep marker polarity during search and
+  deduplication. They check exact synonyms against the target ontology and
+  withhold automatic selections when a spelling has conflicting matches.
+* `CLenricher()` and `CLcompareCluster()` now restrict queries to the annotated
+  part of a supplied universe before calculating enrichment. They warn about
+  genes outside the supplied background, recheck empty groups and retain a
+  `universe_audit` on non-null results.
+* `CLdownload()` rejects directory destinations even with `overwrite = TRUE`.
+  Writers check lock ownership before cleanup and preserve unrecognised and
+  stale locks for inspection.
+
 # CellOnTools 0.2.0
 
 * `CLload()` and `CLdownload()` now resolve the latest stable official CL

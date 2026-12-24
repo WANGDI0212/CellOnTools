@@ -10,8 +10,12 @@
 #' @param pvalueCutoff P-value cutoff (default: \code{0.05}). Must be between
 #'   0 and 1.
 #' @param pAdjustMethod P-value adjustment method (default: \code{"BH"}).
-#' @param universe Background gene set (default: \code{NULL}, use all genes in
-#'   the marker annotation).
+#' @param universe Background genes in the same identifier format as the
+#'   query. The default \code{NULL} uses all annotated genes. A supplied
+#'   background is intersected with the marker annotation. Only queries in
+#'   this effective background enter the test. Queries outside the supplied
+#'   background trigger a warning. An empty effective background or an empty
+#'   query after filtering a supplied background triggers an error.
 #' @param minGSSize Minimum number of annotated marker genes a cell type must
 #'   have to be tested (default: \code{1}).
 #' @param maxGSSize Maximum number of annotated marker genes a cell type may
@@ -26,6 +30,10 @@
 #'   constructing gene sets. Non-null results record \code{marker_release}
 #'   and \code{ontology_release}. With \code{clData}, inspect the
 #'   \code{term_audit} attribute for changes or excluded terms.
+#'   With a supplied background, the \code{universe_audit} attribute records
+#'   the cleaned query list (\code{input_genes}, with one element named
+#'   \code{gene}), cleaned \code{input_universe}, \code{effective_universe}
+#'   and query IDs \code{outside_universe}.
 #' @return An \code{enrichResult} object from \pkg{clusterProfiler}, or
 #'   \code{NULL} if no significant enrichment is found.
 #'
@@ -94,29 +102,29 @@ CLenricher <- function(gene,
   maps        <- .build_term_maps(marker_data, geneType = geneType)
 
   # ---- Prepare universe ----
-  if (is.null(universe)) {
-    universe <- unique(maps$term2gene$gene)
-  } else {
-    universe <- unique(as.character(universe[!is.na(universe) & nzchar(universe)]))
+  background <- .prepare_enrichment_universe(
+    list(gene = gene), universe, maps$term2gene$gene
+  )
+  if (!length(background$genes$gene)) {
+    stop("No annotated query genes remain in `universe`.", call. = FALSE)
   }
 
   # ---- Informative messages ----
-  n_mapped <- sum(gene %in% maps$term2gene$gene)
   message("Running CL enrichment analysis...")
   message("  Input genes:          ", length(gene_raw))
-  if (n_dedup > 0L) message("  Deduplicated:         ", n_dedup, " duplicate(s) removed")
+  if (n_dedup > 0L) message("  Missing, blank or duplicate genes removed: ", n_dedup)
   message("  Gene type:            ", geneType)
   message("  Species:              ", species)
-  message("  Mapped to universe:   ", n_mapped, " / ", length(gene))
-  message("  Universe size:        ", length(universe))
+  message("  Mapped to universe:   ", background$n_mapped, " / ", length(gene))
+  .report_enrichment_universe(background)
   message("  Cell types in DB:     ", length(unique(maps$term2gene$term)))
 
   # ---- Run enrichment ----
   result <- clusterProfiler::enricher(
-    gene          = gene,
+    gene          = background$genes$gene,
     pvalueCutoff  = pvalueCutoff,
     pAdjustMethod = pAdjustMethod,
-    universe      = universe,
+    universe      = background$universe,
     minGSSize     = minGSSize,
     maxGSSize     = maxGSSize,
     qvalueCutoff  = qvalueCutoff,
@@ -140,5 +148,5 @@ CLenricher <- function(gene,
     message("No significant enrichment found.")
   }
 
-  .with_marker_provenance(result, marker_data)
+  .with_marker_provenance(result, marker_data, background$audit)
 }

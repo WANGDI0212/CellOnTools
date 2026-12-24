@@ -13,8 +13,13 @@
 #' `CellOnTools.download_timeout` and `CellOnTools.download_total_timeout`.
 #' Both values are in seconds.
 #'
+#' Writers share a lock directory named by appending `.lock` to the destination.
+#' An old lock is left in place. If a download was interrupted, inspect the
+#' lock and confirm that no writer is active before moving it aside.
+#'
 #' @param dest_file Destination file path (default: \code{"cl.obo"} in the
-#'   current working directory).
+#'   current working directory). Directories are rejected even when
+#'   `overwrite = TRUE`.
 #' @param url Optional custom URL. Custom files are structurally checked.
 #'   Use either a URL or a release, never both.
 #' @param release "latest" or an explicit YYYY-MM-DD official release.
@@ -51,6 +56,7 @@ CLdownload <- function(dest_file = "cl.obo",
     stop("`dest_file` must be a single non-empty character string.", call. = FALSE)
   }
   overwrite <- .validate_logical_scalar(overwrite, "overwrite")
+  .check_cl_destination(dest_file)
   if (!is.null(url) && !missing(release)) {
     stop("Specify only one of url and release.", call. = FALSE)
   }
@@ -92,6 +98,13 @@ CLdownload <- function(dest_file = "cl.obo",
   )
 }
 
+.check_cl_destination <- function(dest_file) {
+  if (dir.exists(dest_file) || grepl("[/\\\\]$", dest_file)) {
+    stop("Download destination must be a file path, not a directory: ",
+         dest_file, call. = FALSE)
+  }
+}
+
 .validate_cl_download_timeout <- function(value, option_name) {
   if (!is.numeric(value) || length(value) != 1L || is.na(value) ||
       !is.finite(value) || value < 1) {
@@ -106,6 +119,7 @@ CLdownload <- function(dest_file = "cl.obo",
 # acquires the lock, avoiding a second download when another process won the
 # race and populated the cache first.
 .download_cl_obo_locked <- function(dest_file, url, overwrite) {
+  .check_cl_destination(dest_file)
   if (file.exists(dest_file) && !overwrite) {
     stop("File already exists: ", dest_file,
          "\nSet overwrite = TRUE to replace it.", call. = FALSE)
@@ -156,7 +170,7 @@ CLdownload <- function(dest_file = "cl.obo",
   dest_dir <- dirname(dest_file)
   tmp_file <- tempfile(pattern = paste0(basename(dest_file), "."),
                        tmpdir = dest_dir, fileext = ".download")
-  on.exit(unlink(tmp_file), add = TRUE)
+  on.exit(unlink(tmp_file, expand = FALSE), add = TRUE)
 
   errors <- character()
   downloaded_url <- NA_character_
@@ -177,7 +191,7 @@ CLdownload <- function(dest_file = "cl.obo",
 
       attempt_timeout <- max(1, min(per_attempt_timeout, remaining))
       options(timeout = as.integer(ceiling(attempt_timeout)))
-      if (file.exists(tmp_file)) unlink(tmp_file)
+      if (file.exists(tmp_file)) unlink(tmp_file, expand = FALSE)
 
       extra <- NULL
       if (identical(method, "curl")) {
@@ -276,54 +290,86 @@ CLdownload <- function(dest_file = "cl.obo",
   invisible(normalizePath(dest_file))
 }
 
-# Acquire a cross-process lock represented by an atomically created directory.
-# Stale locks are removed so a terminated R session cannot block the cache
-# indefinitely. This deliberately uses base R to avoid a mandatory dependency
-# for the default ontology-loading path.
+# Atomic directory creation serialises writers. Age cannot establish ownership
+# or prove that a writer has stopped, so a waiter never removes an existing lock.
 .acquire_cl_file_lock <- function(dest_file,
                                   timeout = 300,
                                   poll = 0.1,
                                   stale_after = 3600) {
   lock_dir <- paste0(dest_file, ".lock")
-  started <- Sys.time()
+  started <- proc.time()[["elapsed"]]
 
   repeat {
-    if (isTRUE(dir.create(lock_dir, showWarnings = FALSE))) {
-      owner <- c(
-        paste0("pid=", Sys.getpid()),
-        paste0("created=", format(Sys.time(), tz = "UTC", usetz = TRUE))
-      )
-      try(writeLines(owner, file.path(lock_dir, "owner")), silent = TRUE)
+    if (isTRUE(dir.create(lock_dir, showWarnings = FALSE, mode = "0700"))) {
+      # A fresh token distinguishes successive writers even in the same R process.
+      owner <- paste("CellOnTools", Sys.getpid(), basename(tempfile()))
+      con <- file(file.path(lock_dir, "owner"), open = "wx")
+      on.exit(close(con), add = TRUE)
+      writeLines(owner, con)
+      attr(lock_dir, "owner") <- owner
       return(lock_dir)
     }
 
     info <- suppressWarnings(file.info(lock_dir))
+    if (identical(info$isdir, FALSE)) {
+      stop("Download lock path is occupied by a file: ", lock_dir, call. = FALSE)
+    }
     lock_age <- if (nrow(info) == 1L && !is.na(info$mtime)) {
       as.numeric(difftime(Sys.time(), info$mtime, units = "secs"))
     } else {
       NA_real_
     }
     if (is.finite(lock_age) && lock_age > stale_after) {
-      unlink(lock_dir, recursive = TRUE, force = TRUE)
-      next
+      stop("Stale download lock left in place: ", lock_dir,
+           ". Inspect it and check for active writers before moving it aside.",
+           call. = FALSE)
     }
 
-    waited <- as.numeric(difftime(Sys.time(), started, units = "secs"))
-    if (waited >= timeout) {
+    remaining <- timeout - (proc.time()[["elapsed"]] - started)
+    if (remaining <= 0) {
       stop(
         "Timed out waiting for another process to finish writing: ",
         dest_file,
         call. = FALSE
       )
     }
-    Sys.sleep(poll)
+    Sys.sleep(min(poll, remaining))
   }
 }
 
+# Reject a replaced lock or a directory containing any unrelated entry.
+.owns_cl_file_lock <- function(path, owner) {
+  marker <- file.path(path, "owner")
+  if (!identical(list.files(path, all.files = TRUE, no.. = TRUE), "owner") ||
+      !utils::file_test("-f", marker) ||
+      any(nzchar(Sys.readlink(c(path, marker)), keepNA = FALSE))) {
+    return(FALSE)
+  }
+  contents <- tryCatch(
+    suppressWarnings(readLines(marker, n = 2L, warn = FALSE)),
+    error = function(e) NULL
+  )
+  identical(contents, owner)
+}
+
 .release_cl_file_lock <- function(lock_dir) {
-  if (is.character(lock_dir) && length(lock_dir) == 1L &&
-      !is.na(lock_dir) && dir.exists(lock_dir)) {
-    unlink(lock_dir, recursive = TRUE, force = TRUE)
+  owner <- attr(lock_dir, "owner", exact = TRUE)
+  if (is.null(owner) || !dir.exists(lock_dir)) return(invisible(NULL))
+  if (!.owns_cl_file_lock(lock_dir, owner)) {
+    warning("Download lock changed. Leaving it in place: ", lock_dir, call. = FALSE)
+    return(invisible(NULL))
+  }
+
+  # Retire our directory atomically. A new writer can now acquire the shared
+  # path without its lock being affected by cleanup of the previous writer.
+  retired <- tempfile(".CellOnTools-lock-", tmpdir = dirname(lock_dir))
+  if (!isTRUE(file.rename(lock_dir, retired))) {
+    warning("Could not release download lock: ", lock_dir, call. = FALSE)
+  } else if (!.owns_cl_file_lock(retired, owner) ||
+             !file.remove(file.path(retired, "owner")) ||
+             length(list.files(retired, all.files = TRUE, no.. = TRUE)) > 0L ||
+             unlink(retired, recursive = TRUE, expand = FALSE) != 0L) {
+    warning("Could not clean up retired download lock: ", retired, call. = FALSE)
   }
   invisible(NULL)
 }
@@ -332,6 +378,7 @@ CLdownload <- function(dest_file = "cl.obo",
 # existing file, keep a temporary backup until the new file is in place so a
 # failed commit can restore the previous cache.
 .commit_cl_download <- function(tmp_file, dest_file, overwrite = FALSE) {
+  .check_cl_destination(dest_file)
   if (!file.exists(tmp_file)) {
     stop("Validated temporary download is missing: ", tmp_file, call. = FALSE)
   }
@@ -374,7 +421,7 @@ CLdownload <- function(dest_file = "cl.obo",
   }
 
   committed <- TRUE
-  if (file.exists(backup) && unlink(backup, force = TRUE) != 0L) {
+  if (file.exists(backup) && unlink(backup, force = TRUE, expand = FALSE) != 0L) {
     warning("Could not remove download backup file: ", backup, call. = FALSE)
   }
   invisible(dest_file)

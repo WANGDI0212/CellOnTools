@@ -37,7 +37,7 @@ checks, and cross-dataset comparisons.
 
 CellOnTools requires **R >= 4.4.0**.
 
-Install directly from GitHub in R:
+Install release 0.2.1 from GitHub in R:
 
 ```r
 if (!requireNamespace("remotes", quietly = TRUE)) {
@@ -46,6 +46,7 @@ if (!requireNamespace("remotes", quietly = TRUE)) {
 
 remotes::install_github(
   "WANGDI0212/CellOnTools",
+  ref = "v0.2.1",
   dependencies = NA,
   upgrade = "never",
   build_vignettes = FALSE
@@ -64,13 +65,13 @@ commands from the parent directory containing the `CellOnTools` folder:
 ```sh
 Rscript -e 'install.packages(c("curl", "digest", "jsonlite"), repos = "https://cloud.r-project.org")'
 R CMD build CellOnTools
-R CMD INSTALL CellOnTools_0.2.0.tar.gz
+R CMD INSTALL CellOnTools_0.2.1.tar.gz
 ```
 
 Or install an existing source tarball from R, using the path to your local file:
 
 ```r
-install.packages("CellOnTools_0.2.0.tar.gz", repos = NULL, type = "source")
+install.packages("CellOnTools_0.2.1.tar.gz", repos = NULL, type = "source")
 ```
 
 CellOnTools keeps several heavier packages in `Suggests` so that the base
@@ -247,6 +248,14 @@ assay as `universe` produced 663 enriched rows and changed some top-ranked
 terms. For a restricted panel or a study-specific analysis, pass the genes that
 could have been detected; always report the selected universe with the results.
 
+With an explicit `universe`, both enrichment functions restrict each query
+to the intersection of the supplied background and annotated genes. They
+warn about query genes outside the supplied background. Check
+`attr(result, "universe_audit")` on a non-null result for the cleaned inputs,
+effective background and excluded out-of-background IDs. A query with no
+eligible genes raises an error. For several clusters, use
+`drop_empty_clusters = TRUE` to skip empty clusters with a warning.
+
 ```r
 gene_clusters <- list(
   "Naive CD4 T" = c("IL7R", "CCR7", "LTB", "CD3D", "CD3E"),
@@ -297,6 +306,10 @@ and can reuse a validated cache. `CLdownload()` stops if the latest date
 cannot be established. Use `CLversion(clData, online = FALSE)` to record the
 file path, date and digests. Archive the file if exact reproduction matters.
 
+Give `CLdownload()` a file path including the filename. If a previous writer
+left a stale `.lock` directory, inspect its contents and confirm the writer
+has stopped before moving the lock aside.
+
 `CLmap()` and `CLmapInteractive()` accept OLS candidates only after target
 validation. A different OLS date produces a warning. A renamed term uses
 the target label. Only unique replacement chains ending in an active CL ID
@@ -306,6 +319,11 @@ match. For example, "acinar" alone can retrieve terms for several organs.
 In a pancreatic sample, inspect the candidate for pancreatic acinar cell
 (`CL:0002064`) before deciding whether it fits the evidence.
 Save the R object or export its audit separately because CSV drops attributes.
+
+Marker signs matter. For example, the exact synonyms `Mo.6c+II` and
+`Mo.6C+II-` identify different monocytes in CL 2026-11-13. Mapping keeps
+the trailing minus sign and checks candidate polarity. Inspect the candidate
+audit when the result is `review_required`.
 
 The default `source = "auto"` can switch to local label and exact-synonym
 search when OLS is unavailable or returns no usable hits. Use `source = "ols"`

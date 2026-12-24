@@ -13,7 +13,8 @@ CLdownload(
 }
 \arguments{
 \item{dest_file}{Destination file path (default: \code{"cl.obo"} in the
-current working directory).}
+current working directory). Directories are rejected even when
+\code{overwrite = TRUE}.}
 
 \item{url}{Optional custom URL. Custom files are structurally checked.
 Use either a URL or a release, never both.}
@@ -39,6 +40,10 @@ Each network attempt is limited to 60 seconds and the complete fallback
 sequence to 180 seconds by default. Adjust these limits with options
 \code{CellOnTools.download_timeout} and \code{CellOnTools.download_total_timeout}.
 Both values are in seconds.
+
+Writers share a lock directory named by appending \code{.lock} to the destination.
+An old lock is left in place. If a download was interrupted, inspect the
+lock and confirm that no writer is active before moving it aside.
 }
 \examples{
 \dontrun{

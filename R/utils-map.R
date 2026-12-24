@@ -4,7 +4,11 @@
 # ============================================================================
 
 .map_canonical_query <- function(query) {
-  query <- gsub("[_/\\-]+", " ", query)
+  query <- gsub("\u2212", "-", query, fixed = TRUE)
+  query <- gsub("[_/]+", " ", query)
+  # A hyphen within T-cell is a separator. A suffix such as CD4- or
+  # Mo.6C+II- carries polarity, including before a space or slash.
+  query <- gsub("(?<![[:alnum:]])-+|-+(?=[[:alnum:]])", " ", query, perl = TRUE)
   query <- gsub("\\bcells\\b", "cell", query, ignore.case = TRUE)
   query <- gsub("\\s+", " ", query)
   trimws(query)

@@ -2,8 +2,9 @@
 #'
 #' @description
 #' Maps free-text cell type names to Cell Ontology terms via local search or the OLS
-#' (Ontology Lookup Service) API.  Identical queries (after normalisation) are
-#' searched only once; results are mapped back to all occurrences in the input.
+#' (Ontology Lookup Service) API. Equivalent spellings share a search unless
+#' the target contains distinct terms with the same normalised spelling.
+#' Trailing marker signs such as \code{CD4-} and \code{CD4+} are preserved.
 #' Candidates are checked against a single target ontology. A difference
 #' between the OLS and target dates triggers a warning. Only active IDs or
 #' unambiguous active replacements are returned, using the target labels.
@@ -11,8 +12,13 @@
 #' replacement options and validation outcomes, including rejected IDs.
 #'
 #' @section Local reranking:
-#' OLS results are locally reranked before returning, using the following
-#' priority order:
+#' Target labels and EXACT synonyms are checked before accepting a match.
+#' A literal label takes priority over a literal synonym, followed by
+#' normalised spellings. If equally strong spellings identify multiple active
+#' terms, the result is \code{review_required} with a missing ID. Inspect
+#' \code{candidate_audit} or use \code{CLmapInteractive()} for manual selection.
+#' Without an exact match, signed markers must agree with the target label.
+#' Remaining OLS candidates are reranked using the following priority order:
 #' \enumerate{
 #'   \item Exact label match (case-insensitive).
 #'   \item Normalised exact match (after separator/case normalisation).
@@ -171,12 +177,12 @@ CLmap <- function(query,
   # Deduplicate for efficient searching
   # ========================================================================
 
-  query_actual_unique <- unique(query_actual_all[valid_idx])
-  n_unique <- length(query_actual_unique)
+  keys <- session$keys(prepared)
+  unique_keys <- unique(keys[valid_idx])
+  n_unique <- length(unique_keys)
 
-  rep_idx     <- match(query_actual_unique, query_actual_all)
+  rep_idx     <- match(unique_keys, keys)
   rep_display <- query_display_all[rep_idx]
-  names(rep_display) <- query_actual_unique
 
   if (verbose) {
     message("Deduplicated to ", n_unique, " unique normalised quer",
@@ -188,10 +194,10 @@ CLmap <- function(query,
   # Search
   # ========================================================================
 
-  search_results <- stats::setNames(vector("list", n_unique), query_actual_unique)
+  search_results <- vector("list", n_unique)
 
-  for (i in seq_along(query_actual_unique)) {
-    q_actual  <- query_actual_unique[i]
+  for (i in seq_along(unique_keys)) {
+    q_actual  <- query_actual_all[rep_idx[i]]
     q_display <- unname(rep_display[i])
     if (verbose) message("  [", i, "/", n_unique, "] Searching: ", q_actual)
     search_results[[i]] <- session$search(
@@ -216,7 +222,7 @@ CLmap <- function(query,
       return(.empty_row(q_orig, q_display, NA_character_, "invalid_input"))
     }
 
-    sr <- search_results[[match(q_actual, query_actual_unique)]]
+    sr <- search_results[[match(keys[i], unique_keys)]]
     if (is.null(sr)) {
       return(.empty_row(q_orig, q_display, q_actual, "api_error",
                         "Internal error: missing cached result."))

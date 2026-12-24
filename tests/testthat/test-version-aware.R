@@ -35,7 +35,7 @@ test_that("stable release resolution separates date, metadata and marker provena
                "only one")
   expect_error(CLdownload(tmp, release = "2026-02-30"), "valid")
   v <- CLversion(.drift_ontology())
-  expect_identical(v$package_version, "0.2.0")
+  expect_identical(v$package_version, as.character(utils::packageVersion("CellOnTools")))
   expect_identical(v$latest_release, v$ontology_release)
   expect_identical(v$marker_release, "2026-06-08")
   expect_false(v$versions_match)

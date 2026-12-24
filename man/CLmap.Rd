@@ -60,8 +60,9 @@ Check the biological meaning of a suggestion before accepting it.
 }
 \description{
 Maps free-text cell type names to Cell Ontology terms via local search or the OLS
-(Ontology Lookup Service) API.  Identical queries (after normalisation) are
-searched only once; results are mapped back to all occurrences in the input.
+(Ontology Lookup Service) API. Equivalent spellings share a search unless
+the target contains distinct terms with the same normalised spelling.
+Trailing marker signs such as \code{CD4-} and \code{CD4+} are preserved.
 Candidates are checked against a single target ontology. A difference
 between the OLS and target dates triggers a warning. Only active IDs or
 unambiguous active replacements are returned, using the target labels.
@@ -70,8 +71,13 @@ replacement options and validation outcomes, including rejected IDs.
 }
 \section{Local reranking}{
 
-OLS results are locally reranked before returning, using the following
-priority order:
+Target labels and EXACT synonyms are checked before accepting a match.
+A literal label takes priority over a literal synonym, followed by
+normalised spellings. If equally strong spellings identify multiple active
+terms, the result is \code{review_required} with a missing ID. Inspect
+\code{candidate_audit} or use \code{CLmapInteractive()} for manual selection.
+Without an exact match, signed markers must agree with the target label.
+Remaining OLS candidates are reranked using the following priority order:
 \enumerate{
 \item Exact label match (case-insensitive).
 \item Normalised exact match (after separator/case normalisation).
