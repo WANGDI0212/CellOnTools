@@ -52,7 +52,7 @@ jobs:
         with:
           # BiocParallel 1.44 on R 4.5 uses a Boost API that changed in BH 1.93.
           extra-packages: >-
-            ${{ matrix.config.r == 'oldrel-1' && 'any::rcmdcheck, BH@1.90.0-1' || 'any::rcmdcheck' }}
+            ${{ matrix.config.r == 'oldrel-1' && 'any::rcmdcheck, BH=url::https://cran.r-project.org/src/contrib/Archive/BH/BH_1.90.0-1.tar.gz' || 'any::rcmdcheck' }}
           needs: check
 
       # Bioconductor 3.20's ggtree is incompatible with the current ggplot2,
