@@ -306,6 +306,14 @@ space—so that the enrichment background matches the experiment. Record this
 choice because changing the universe can alter both the number and ranking of
 enriched terms.
 
+For a supplied universe, the effective background consists of the supplied
+genes that have marker annotations. Only genes in that intersection contribute
+to the query size and hit count. Both enrichment functions warn about query
+genes outside the supplied universe. Inspect `attr(res, "universe_audit")`
+on a non-null result to compare the supplied and effective backgrounds.
+If a cluster has no eligible genes, `CLcompareCluster()` stops by default.
+Set `drop_empty_clusters = TRUE` to skip it with a warning.
+
 `CLcompareCluster()` extends enrichment to several gene sets at once. This is
 the usual shape of a single-cell workflow after marker detection:
 
@@ -406,6 +414,11 @@ CLmapInteractive("acinar", clData = target)
 Automatic local fallback uses normalised matches from word starts and exact OBO
 synonyms. Local results can differ from OLS rankings. For a strict OLS
 workflow, request `source = "ols"` and record service failures.
+
+Keep marker signs in the input. The exact synonyms `Mo.6c+II` and
+`Mo.6C+II-` distinguish MHC-II-positive and MHC-II-negative classical
+monocytes in CL 2026-11-13. Mapping preserves the trailing sign during
+deduplication. Inspect the audit before resolving ambiguous matches.
 
 ```{r map-guard, eval = FALSE, purl = FALSE}
 ols_candidates <- tryCatch(
