@@ -68,6 +68,10 @@ between the OLS and target dates triggers a warning. Only active IDs or
 unambiguous active replacements are returned, using the target labels.
 Inspect \code{attr(result, "candidate_audit")} for original candidates,
 replacement options and validation outcomes, including rejected IDs.
+As in \code{CLmap()}, marker signs are preserved. When multiple active
+terms share the strongest spelling, automatic acceptance leaves the ID
+missing with status \code{review_required}. Select a candidate manually
+to resolve the ambiguity.
 }
 \section{Interactive commands}{
 
